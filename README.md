@@ -45,17 +45,20 @@ Jev 负责快速判断是否值得接话，真正的回复仍由你给 AstrBot �
 
 ## 判断服务
 
-本插件只用 Jev 判断，不用大模型判断。`relay_mode` 是唯一的**判断服务**选择；最终回复仍由 AstrBot 当前会话的主模型生成，继续使用现有人设、记忆、图片和上下文。
+插件可使用 Jev 或 Gemini Decision 判断是否接话。`relay_mode` 是唯一的判断服务选择；最终回复仍由 AstrBot 当前会话的主模型生成，继续使用现有人设、记忆、图片和上下文。
 
 | 配置项 | 默认值 | 用途 |
 |---|---|---|
 | `takeover_wake_messages` | `false` | 接管群聊点名与前缀呼叫 |
 | `enable_private_chat` | `false` | 开启私聊直接回复与合并 |
-| `relay_mode` | `nanbei` | `typesafe` Jev 官方；`nanbei` 南北绿豆；`custom` 自定义 Jev 格式中转 |
+| `relay_mode` | `nanbei` | `typesafe` Jev 官方；`nanbei` 南北绿豆；`custom` 自定义 Jev 格式中转；`gemini_decision` Gemini Decision |
 | `relay.base_url` | 空字符串 | 自定义 Jev 中转的 HTTPS 地址 |
 | `relay.api_key` | 空字符串 | 自定义 Jev 中转凭据 |
 | `relay.model` | `jev-latest` | 自定义 Jev 中转模型名 |
 | `relay.concurrency` | `4` | 自定义中转并发数，取值 1–20 |
+| `gemini_decision.endpoint` | 空字符串 | 支持 Gemini Decisions API 的 HTTPS 地址 |
+| `gemini_decision.keys` | 空列表 | 该服务的 API Key，支持多 Key 轮换 |
+| `gemini_decision.model` | `gemini-decision-1` | Gemini 判断模型名 |
 
 自定义中转必须讲 Jev 原生 `systemone` 协议（请求 `model/state/questions`，返回 `answers`），与官方和南北绿豆完全相同；不是 OpenAI `chat/completions`。以下地址等价：
 
@@ -67,7 +70,9 @@ https://relay.example/v1/systemone
 
 带路径的地址如 `https://relay.example/proxy/v1` 会保留 `/proxy`。地址使用 HTTPS；凭据填在 Key 字段，不放入 URL。地址无效时插件照常加载，`jev状态` 会提示检查地址。
 
-默认只用所选服务。显式开启 `allow_channel_fallback` 后，其余已填好凭据的 Jev 服务作为备用，只在请求发出前选择；同一次调用遇明确拒绝后的再尝试仍由 `retry_explicit_rejection` 控制。日志只记录安全错误分类与 Key 摘要。
+Gemini Decision 服务须支持 `POST /v1beta/decisions`。插件将对话状态作为 JSON 文本传入，并把 Jev 的真假判断条件转换为 Gemini 格式；判断结果仍使用 `noul` 概率。使用南北绿豆站时，站点需要提供 Decisions 接口，并给所用 Key 开通该模型权限；仅修改 Jev 的模型名无法接入。
+
+默认只用所选服务。显式开启 `allow_channel_fallback` 后，其余已配置的判断服务作为备用，只在请求发出前选择；同一次调用遇明确拒绝后的再尝试仍由 `retry_explicit_rejection` 控制。日志只记录安全错误分类与 Key 摘要。
 
 从旧版本升级：`relay_mode=jev`（或没有该字段）改用原 `primary_channel` 的值；已移除的 `astrbot`（AstrBot 提供商）和 OpenAI 格式 `custom` 中转改为南北绿豆，并在日志中警告，旧 OpenAI 中转地址和 Key 会被清空（升级前配置文件已自动备份为 `.bak`）。`primary_channel` 合并进 `relay_mode` 后删除。
 

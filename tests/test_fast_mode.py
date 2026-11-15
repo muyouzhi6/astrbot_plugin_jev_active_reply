@@ -207,15 +207,22 @@ def test_real_core_schema_roundtrip_preserves_old_values_and_new_ui_edits(tmp_pa
     assert config["silence"]["ignored_users"] == ["test-user"]
     raw["advanced"]["judgment"]["second_review"] = "adaptive"
     raw["advanced"]["timing"]["evaluation_interval"] = 1
+    raw["relay_mode"] = "gemini_decision"
+    raw["gemini_decision"]["endpoint"] = "https://example.test"
+    raw["gemini_decision"]["keys"] = ["test-gemini-key"]
     raw.save_config()
     again = ConfigView(AstrBotConfig(str(path), schema=schema))
     assert again["second_review"] == "adaptive"
     assert again["evaluation_interval"] == 1
+    assert again["relay_mode"] == "gemini_decision"
+    assert again["gemini_decision"]["endpoint"] == "https://example.test"
+    assert again["gemini_decision"]["keys"] == ["test-gemini-key"]
+    assert again["typesafe"]["keys"] == ["test-key"]
     assert dict(again)["second_review"] == "adaptive"
     assert len(again) == len(dict(again))
     for group, keys in GROUPS.items():
         assert all(again.raw["advanced"][group][key] is not None for key in keys)
-    assert len([field for field in schema.values() if not field.get("invisible")]) == 18
+    assert len([field for field in schema.values() if not field.get("invisible")]) == 19
     assert schema["advanced"]["condition"] == {"show_advanced": True}
     assert schema["dry_run"]["invisible"] and not again["dry_run"]
 

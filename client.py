@@ -21,8 +21,7 @@ ENDPOINTS = {
     "typesafe": ("https://api.typesafe.ai/v1/systemone", "jev-latest"),
     "nanbei": ("https://hajimi.165201.xyz/v1/systemone", "jev-latest"),
 }
-# The only judgment services: official, Nanbei, or a custom Jev-format relay.
-CHANNELS = ("typesafe", "nanbei", "custom")
+CHANNELS = ("typesafe", "nanbei", "custom", "gemini_decision")
 
 
 def channel_configured(config, kind: str) -> bool:
@@ -31,6 +30,14 @@ def channel_configured(config, kind: str) -> bool:
         return bool(
             str(relay.get("base_url") or "").strip()
             and str(relay.get("api_key") or "").strip()
+        )
+    if kind == "gemini_decision":
+        channel = config.get(kind, {}) or {}
+        keys = channel.get("keys", [])
+        return bool(
+            str(channel.get("endpoint") or "").strip()
+            and isinstance(keys, list)
+            and any(isinstance(k, str) and k.strip() for k in keys)
         )
     keys = (config.get(kind, {}) or {}).get("keys", [])
     return isinstance(keys, list) and any(str(k).strip() for k in keys)
@@ -62,6 +69,33 @@ def normalize_relay_url(base_url: str) -> str:
         path = path[:-3]
     path = path.rstrip("/")
     return f"{parsed.scheme}://{parsed.netloc}{path}/v1/systemone"
+
+
+def normalize_decisions_url(base_url: str) -> str:
+    """Normalize an HTTPS Gemini Decisions service URL."""
+    value = str(base_url or "").strip().rstrip("/")
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError("invalid decisions URL") from None
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or any(c.isspace() or ord(c) < 32 for c in value)
+        or (port is not None and port == 0)
+    ):
+        raise ValueError("decisions URL must be HTTPS without credentials/query")
+    path = parsed.path.rstrip("/")
+    if path.endswith("/v1beta/decisions"):
+        return f"{parsed.scheme}://{parsed.netloc}{path}"
+    if path.endswith("/v1beta"):
+        path = path[: -len("/v1beta")]
+    return f"{parsed.scheme}://{parsed.netloc}{path}/v1beta/decisions"
 
 
 class DecisionError(Exception):
@@ -98,6 +132,10 @@ class Adapter:
             endpoint = normalize_relay_url(config.get("base_url", ""))
             model = str(config.get("model") or "").strip() or "jev-latest"
             return cls(kind, endpoint, model)
+        if kind == "gemini_decision":
+            endpoint = normalize_decisions_url(config.get("endpoint", ""))
+            model = str(config.get("model") or "").strip() or "gemini-decision-1"
+            return cls(kind, endpoint, model)
         if kind not in ENDPOINTS:
             raise ValueError("unknown channel type")
         endpoint, model = ENDPOINTS[kind]
@@ -117,7 +155,23 @@ class Adapter:
         return cls(kind, endpoint, str(config.get("model") or model).strip())
 
     def encode(self, state: dict, questions: dict) -> dict:
-        # Official, Nanbei and custom relays all speak the same systemone contract.
+        if self.kind == "gemini_decision":
+            converted = {}
+            for name, question in questions.items():
+                item = {k: v for k, v in question.items() if k != "criteria"}
+                criteria = question.get("criteria")
+                if isinstance(criteria, dict):
+                    item["criteria"] = {
+                        f"{key}_description": value
+                        for key, value in criteria.items()
+                        if key in ("true", "false")
+                    }
+                converted[name] = item
+            return {
+                "model": self.model,
+                "input": json.dumps(state, ensure_ascii=False, separators=(",", ":")),
+                "questions": converted,
+            }
         return {"model": self.model, "state": state, "questions": questions}
 
     def decode(self, body: object, questions: dict) -> dict:
@@ -139,7 +193,10 @@ class Adapter:
             values[name] = float(value)
         return {
             "values": values,
-            "model": str(body.get("model", ""))[:100],
+            "model": str(
+                body.get("model")
+                or (self.model if self.kind == "gemini_decision" else "")
+            )[:100],
             "usage": body.get("usage", {}),
         }
 
@@ -349,6 +406,16 @@ class JevClient:
                         # the channel just stays unavailable and status says so.
                         self.config_errors.append(kind)
                 continue
+            if kind == "gemini_decision":
+                if not channel_configured(config, kind):
+                    if kind == primary:
+                        self.config_errors.append(kind)
+                    continue
+                try:
+                    self.pools[kind] = KeyPool(kind, config.get(kind) or {}, clock)
+                except ValueError:
+                    self.config_errors.append(kind)
+                continue
             cfg = config.get(kind, {})
             groups = cfg.get("quota_group_ids", [])
             keys = cfg.get("keys", [])
@@ -498,13 +565,15 @@ class JevClient:
                 trust_env=False,
                 json_serialize=lambda value: json.dumps(value, ensure_ascii=False),
             )
+        auth = (
+            {"x-goog-api-key": key}
+            if urlsplit(endpoint).path.endswith("/v1beta/decisions")
+            else {"Authorization": f"Bearer {key}"}
+        )
         async with self.session.post(
             endpoint,
             json=payload,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "User-Agent": "JevActiveReply/0.10.4",
-            },
+            headers={**auth, "User-Agent": "JevActiveReply/0.10.4"},
             allow_redirects=False,
         ) as response:
             raw = bytearray()
@@ -579,7 +648,7 @@ class JevClient:
             except DecisionError:
                 raise
             except Exception:
-                if pool.adapter.kind != "custom":
+                if pool.adapter.kind not in ("custom", "gemini_decision"):
                     raise
                 # A third-party relay must never leak its exception text.
                 cooldown = 15

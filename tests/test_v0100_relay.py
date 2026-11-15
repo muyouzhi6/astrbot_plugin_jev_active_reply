@@ -383,7 +383,12 @@ def test_new_config_defaults_and_secret_schema():
     assert schema["takeover_wake_messages"]["default"] is False
     assert schema["enable_private_chat"]["default"] is False
     assert schema["relay_mode"]["default"] == "nanbei"
-    assert schema["relay_mode"]["options"] == ["typesafe", "nanbei", "custom"]
+    assert schema["relay_mode"]["options"] == [
+        "typesafe",
+        "nanbei",
+        "custom",
+        "gemini_decision",
+    ]
     assert "primary_channel" not in schema
     assert schema["_relay_config_version"]["invisible"] is True
     fields = schema["relay"]["items"]

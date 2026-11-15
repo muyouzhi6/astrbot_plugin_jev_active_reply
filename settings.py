@@ -110,7 +110,7 @@ def migrate_groups(raw):
     return changed
 
 
-RELAY_MODES = ("typesafe", "nanbei", "custom")
+RELAY_MODES = ("typesafe", "nanbei", "custom", "gemini_decision")
 RELAY_CONFIG_VERSION = 1
 DEFAULT_SCOPE_GROUPS = ["215532038", "1108263703", "741379052"]
 
@@ -143,7 +143,7 @@ def migrate_relay(raw):
     mode = raw.get("relay_mode")
     if mode in (None, "", "jev"):
         new = primary
-    elif mode in ("typesafe", "nanbei"):
+    elif mode in ("typesafe", "nanbei", "gemini_decision"):
         new = mode
     else:
         new = "nanbei"

@@ -17,15 +17,47 @@
     "options": [
       "typesafe",
       "nanbei",
-      "custom"
+      "custom",
+      "gemini_decision"
     ],
     "labels": [
       "Jev 官方",
       "南北绿豆（推荐）",
-      "自定义 Jev 格式中转"
+      "自定义 Jev 格式中转",
+      "Gemini Decision"
     ],
     "description": "判断服务",
-    "hint": "只用 Jev 判断。自定义中转须是 Jev systemone 协议（不是 OpenAI chat/completions）。开启渠道互备时，其余已填 Key 的服务作为备用。"
+    "hint": "选择 Jev 或 Gemini Decision 判断服务。开启渠道互备时，其余已配置的服务作为备用。"
+  },
+  "gemini_decision": {
+    "type": "object",
+    "description": "Gemini Decision",
+    "condition": {"relay_mode": "gemini_decision"},
+    "items": {
+      "endpoint": {
+        "type": "string",
+        "default": "",
+        "description": "Decisions API 地址",
+        "hint": "填写支持 /v1beta/decisions 的 HTTPS 服务地址。"
+      },
+      "keys": {
+        "type": "list",
+        "default": [],
+        "description": "API Key",
+        "hint": "填写该 Decisions 服务的 Key，支持多枚轮换。"
+      },
+      "model": {
+        "type": "string",
+        "default": "gemini-decision-1",
+        "description": "模型名称"
+      },
+      "concurrency": {
+        "type": "int",
+        "default": 8,
+        "description": "判断请求并发上限",
+        "invisible": true
+      }
+    }
   },
   "relay": {
     "type": "object",

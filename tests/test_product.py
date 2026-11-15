@@ -27,11 +27,17 @@ def test_dashboard_only_selected_channel_needs_configuration(kind):
         "keys"
     ]
     assert "primary_channel" not in schema
-    assert schema["relay_mode"]["options"] == ["typesafe", "nanbei", "custom"]
+    assert schema["relay_mode"]["options"] == [
+        "typesafe",
+        "nanbei",
+        "custom",
+        "gemini_decision",
+    ]
     assert schema["relay_mode"]["labels"] == [
         "Jev 官方",
         "南北绿豆（推荐）",
         "自定义 Jev 格式中转",
+        "Gemini Decision",
     ]
     assert schema["dry_run"]["invisible"] and schema["dry_run"]["default"] is False
 

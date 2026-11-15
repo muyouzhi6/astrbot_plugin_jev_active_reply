@@ -2862,12 +2862,13 @@ class JevActiveReply(Star):
             "nanbei": "南北绿豆站",
             "typesafe": "Jev 官方",
             "custom": "自定义 Jev 中转",
+            "gemini_decision": "Gemini Decision",
         }
         lines.append(
             "判断服务：" + names.get(self._cfg("relay_mode", "nanbei"), "未知")
         )
         if self.client.config_errors:
-            lines.append("自定义 Jev 中转地址无效，请检查 HTTPS Base URL。")
+            lines.append("判断服务配置无效，请检查对应的 HTTPS 地址和 Key。")
         for p in pools:
             name = names[p["channel"]]
             lines.append(
