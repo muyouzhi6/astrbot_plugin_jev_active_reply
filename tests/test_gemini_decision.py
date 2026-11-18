@@ -5,7 +5,16 @@ import pytest
 from aiohttp import web
 
 from ..client import Adapter, DecisionError, JevClient, normalize_decisions_url
-from ..policy import FRESHNESS_QUESTIONS, NATURAL_QUESTIONS, QUESTIONS, REVIEW_QUESTIONS
+from ..policy import (
+    FRESHNESS_QUESTIONS,
+    NATURAL_QUESTIONS,
+    QUESTIONS,
+    REVIEW_QUESTIONS,
+    calibrate_threshold,
+    decide,
+    fit_state,
+    natural_decide,
+)
 from ..settings import ConfigView
 
 
@@ -198,3 +207,110 @@ async def test_fallback_uses_the_selected_channels_protocol(primary, expected):
         assert endpoint.endswith("/v1/systemone")
         assert key == "nanbei-key"
         assert "state" in payload and "input" not in payload
+
+
+@pytest.mark.asyncio
+async def test_nanbei_gemini_preset_works_with_key_only():
+    seen = []
+
+    async def transport(endpoint, key, payload):
+        seen.append((endpoint, key, payload))
+        return 200, {}, {"answers": {"reply_now": {"type": "noul", "noul": 0.55}}}
+
+    config = ConfigView(
+        {
+            "relay_mode": "nanbei_gemini",
+            "nanbei_gemini": {"keys": ["sk-nanbei-gd"]},
+        }
+    )
+    client = JevClient(config, transport=transport)
+    try:
+        result = await client.evaluate({"text": "续聊"}, NATURAL_QUESTIONS)
+        assert result["channel"] == "nanbei_gemini"
+        assert result["model"] == "gemini-decision-1"
+        assert result["values"]["reply_now"] == 0.55
+        endpoint, key, payload = seen[0]
+        assert endpoint == "https://hajimi.165201.xyz/v1beta/decisions"
+        assert key == "sk-nanbei-gd"
+        assert payload["model"] == "gemini-decision-1"
+        assert "input" in payload and "state" not in payload
+    finally:
+        await client.close()
+
+
+def test_existing_nanbei_decisions_config_migrates_into_preset():
+    active = ConfigView(
+        {
+            "relay_mode": "gemini_decision",
+            "gemini_decision": {
+                "endpoint": "https://hajimi.165201.xyz",
+                "keys": ["sk-site-gd"],
+                "model": "gemini-decision-1",
+            },
+        }
+    )
+    assert active["relay_mode"] == "nanbei_gemini"
+    assert active["nanbei_gemini"]["keys"] == ["sk-site-gd"]
+
+    standby = ConfigView(
+        {
+            "relay_mode": "nanbei",
+            "nanbei": {"keys": ["sk-site-jev"]},
+            "gemini_decision": {
+                "endpoint": "https://hajimi.165201.xyz/v1beta/decisions",
+                "keys": ["sk-site-gd"],
+                "model": "gemini-decision-1",
+            },
+        }
+    )
+    assert standby["relay_mode"] == "nanbei"
+    assert standby["nanbei_gemini"]["keys"] == ["sk-site-gd"]
+
+
+def test_gemini_channel_calibrates_thresholds_automatically():
+    tuning = {"natural_reply_threshold": 0.6}
+    assert calibrate_threshold(0.7, "nanbei") == 0.7
+    assert calibrate_threshold(0.7, "nanbei_gemini") == 0.48
+    assert not natural_decide({"reply_now": 0.55}, "quiet", tuning, "nanbei").speak
+    assert natural_decide({"reply_now": 0.55}, "quiet", tuning, "nanbei_gemini").speak
+    assert not natural_decide(
+        {"reply_now": 0.35}, "quiet", tuning, "nanbei_gemini"
+    ).speak
+
+    classic_scores = {
+        "addressed": 0.67,
+        "continuation": 0.85,
+        "worthwhile": 0.45,
+        "intrusive": 0.39,
+    }
+    assert not decide(classic_scores, True, 0, "quiet", {}, "nanbei").speak
+    verdict = decide(classic_scores, True, 0, "quiet", {}, "nanbei_gemini")
+    assert verdict.speak and verdict.reason == "topic_continuation"
+
+
+def test_nanbei_gemini_403_uses_temporary_site_backoff():
+    adapter = Adapter.create("nanbei_gemini", {})
+    code, cooldown, shared = adapter.classify(
+        403, {"error": {"code": "site_request_rejected"}}, {}
+    )
+    assert code == "site_access_or_balance"
+    assert cooldown == 60 and shared is True
+
+
+def test_fit_state_accounts_for_gemini_json_input_escaping():
+    config = {"relay_mode": "nanbei_gemini", "request_byte_budget": 8000}
+    rows = [
+        {"sender_name": "群友", "content": ('"' * 120) + ("话" * 80)} for _ in range(30)
+    ]
+    packed = fit_state(
+        {
+            "bot_persona": "设" * 200,
+            "recent_conversation": rows,
+            "target_message": {"content": "在吗"},
+            "truncated": False,
+        },
+        NATURAL_QUESTIONS,
+        config,
+    )
+    encoded = Adapter.create("nanbei_gemini", {}).encode(packed, NATURAL_QUESTIONS)
+    assert len(json.dumps(encoded, ensure_ascii=False).encode("utf-8")) <= 8000

@@ -45,6 +45,8 @@ def test_native_site_contract_and_recharge_recovery():
     [
         ("nanbei", "apikey_example"),
         ("nanbei", "mdb_example"),
+        ("nanbei_gemini", "apikey_example"),
+        ("nanbei_gemini", "mdb_example"),
         ("typesafe", "sk-example"),
         ("typesafe", "mdb_example"),
     ],

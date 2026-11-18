@@ -11,14 +11,14 @@ from ..client import JevClient, KeyPool
 from ..settings import ConfigView
 
 
-@pytest.mark.parametrize("kind", ["nanbei", "typesafe"])
+@pytest.mark.parametrize("kind", ["nanbei", "nanbei_gemini", "typesafe"])
 def test_dashboard_only_selected_channel_needs_configuration(kind):
     schema = json.loads(
         (Path(__file__).parents[1] / "_conf_schema.json").read_text(encoding="utf-8")
     )
     visible = [
         name
-        for name in ("nanbei", "typesafe")
+        for name in ("nanbei", "nanbei_gemini", "typesafe")
         if schema[name]["condition"] == {"relay_mode": kind}
     ]
     assert visible == [kind]
@@ -28,16 +28,18 @@ def test_dashboard_only_selected_channel_needs_configuration(kind):
     ]
     assert "primary_channel" not in schema
     assert schema["relay_mode"]["options"] == [
-        "typesafe",
         "nanbei",
+        "nanbei_gemini",
+        "typesafe",
         "custom",
         "gemini_decision",
     ]
     assert schema["relay_mode"]["labels"] == [
+        "南北绿豆站 Jev（推荐）",
+        "南北绿豆站 gemini-decision-1",
         "Jev 官方",
-        "南北绿豆（推荐）",
         "自定义 Jev 格式中转",
-        "Gemini Decision",
+        "自定义 Gemini Decision",
     ]
     assert schema["dry_run"]["invisible"] and schema["dry_run"]["default"] is False
 

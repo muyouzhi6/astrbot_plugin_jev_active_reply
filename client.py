@@ -15,13 +15,18 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from .policy import fit_state
+from .policy import GEMINI_DECISION_CHANNELS, fit_state, gemini_questions
 
 ENDPOINTS = {
     "typesafe": ("https://api.typesafe.ai/v1/systemone", "jev-latest"),
     "nanbei": ("https://hajimi.165201.xyz/v1/systemone", "jev-latest"),
+    "nanbei_gemini": (
+        "https://hajimi.165201.xyz/v1beta/decisions",
+        "gemini-decision-1",
+    ),
 }
-CHANNELS = ("typesafe", "nanbei", "custom", "gemini_decision")
+CHANNELS = ("nanbei", "nanbei_gemini", "typesafe", "custom", "gemini_decision")
+GEMINI_MIN_TIMEOUT_SECONDS = 15.0
 
 
 def channel_configured(config, kind: str) -> bool:
@@ -154,23 +159,16 @@ class Adapter:
             raise ValueError("endpoint path does not match the selected adapter")
         return cls(kind, endpoint, str(config.get("model") or model).strip())
 
+    @property
+    def is_gemini(self) -> bool:
+        return self.kind in GEMINI_DECISION_CHANNELS
+
     def encode(self, state: dict, questions: dict) -> dict:
-        if self.kind == "gemini_decision":
-            converted = {}
-            for name, question in questions.items():
-                item = {k: v for k, v in question.items() if k != "criteria"}
-                criteria = question.get("criteria")
-                if isinstance(criteria, dict):
-                    item["criteria"] = {
-                        f"{key}_description": value
-                        for key, value in criteria.items()
-                        if key in ("true", "false")
-                    }
-                converted[name] = item
+        if self.is_gemini:
             return {
                 "model": self.model,
                 "input": json.dumps(state, ensure_ascii=False, separators=(",", ":")),
-                "questions": converted,
+                "questions": gemini_questions(questions),
             }
         return {"model": self.model, "state": state, "questions": questions}
 
@@ -193,10 +191,9 @@ class Adapter:
             values[name] = float(value)
         return {
             "values": values,
-            "model": str(
-                body.get("model")
-                or (self.model if self.kind == "gemini_decision" else "")
-            )[:100],
+            "model": str(body.get("model") or (self.model if self.is_gemini else ""))[
+                :100
+            ],
             "usage": body.get("usage", {}),
         }
 
@@ -209,7 +206,9 @@ class Adapter:
         code = error.get("code") or error.get("type")
         if status == 403 and (not isinstance(body, dict) or code == "edge_blocked"):
             return "edge_rejected", 60, True
-        if self.kind == "nanbei" and status == 403:
+        if status == 403 and (
+            self.kind in ("nanbei", "nanbei_gemini") or code == "site_request_rejected"
+        ):
             return "site_access_or_balance", 60, True
         if status in (401, 403):
             return "auth_disabled", math.inf, False
@@ -257,7 +256,9 @@ class KeyPool:
         keys = list(dict.fromkeys(k.strip() for k in raw if k.strip()))
         if any("\n" in k or "\r" in k for k in keys):
             raise ValueError("key contains newline")
-        if kind == "nanbei" and any(k.startswith(("apikey_", "mdb_")) for k in keys):
+        if kind in ("nanbei", "nanbei_gemini") and any(
+            k.startswith(("apikey_", "mdb_")) for k in keys
+        ):
             raise ValueError(
                 "Nanbei requires a site API key, not an upstream credential"
             )
@@ -559,21 +560,30 @@ class JevClient:
         raise DecisionError("client_closed" if self.closed else "no_capacity")
 
     async def _post(self, endpoint, key, payload):
+        is_decisions = urlsplit(endpoint).path.endswith("/v1beta/decisions")
+        request_timeout = (
+            max(self.timeout, GEMINI_MIN_TIMEOUT_SECONDS)
+            if is_decisions
+            else self.timeout
+        )
         if self.session is None or self.session.closed:
             self.session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=self.timeout),
+                timeout=aiohttp.ClientTimeout(
+                    total=max(self.timeout, GEMINI_MIN_TIMEOUT_SECONDS)
+                ),
                 trust_env=False,
                 json_serialize=lambda value: json.dumps(value, ensure_ascii=False),
             )
         auth = (
             {"x-goog-api-key": key}
-            if urlsplit(endpoint).path.endswith("/v1beta/decisions")
+            if is_decisions
             else {"Authorization": f"Bearer {key}"}
         )
         async with self.session.post(
             endpoint,
             json=payload,
-            headers={**auth, "User-Agent": "JevActiveReply/0.10.4"},
+            headers={**auth, "User-Agent": "JevActiveReply/0.11.0"},
+            timeout=aiohttp.ClientTimeout(total=request_timeout),
             allow_redirects=False,
         ) as response:
             raw = bytearray()
@@ -623,9 +633,14 @@ class JevClient:
                     > self.max_body
                 ):
                     raise DecisionError("request_budget_exceeded")
+                request_timeout = (
+                    max(self.timeout, GEMINI_MIN_TIMEOUT_SECONDS)
+                    if pool.adapter.is_gemini
+                    else self.timeout
+                )
                 status, headers, body = await asyncio.wait_for(
                     self.transport(pool.adapter.endpoint, key.secret, payload),
-                    self.timeout,
+                    request_timeout,
                 )
                 if not 200 <= status < 300:
                     code, cooldown, shared = pool.adapter.classify(
@@ -648,7 +663,7 @@ class JevClient:
             except DecisionError:
                 raise
             except Exception:
-                if pool.adapter.kind not in ("custom", "gemini_decision"):
+                if pool.adapter.kind not in ("custom", *GEMINI_DECISION_CHANNELS):
                     raise
                 # A third-party relay must never leak its exception text.
                 cooldown = 15

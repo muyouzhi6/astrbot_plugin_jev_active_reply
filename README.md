@@ -2,14 +2,14 @@
 
 让 AstrBot 按照自己的角色和聊天语境参与群聊：顺着刚聊过的话题回应，接住有意思的内容，也能在人家聊得好好的时候不插嘴。
 
-Jev 负责快速判断是否值得接话，真正的回复仍由你给 AstrBot 配置的主模型生成。人设、上下文、记忆和图片继续走原有链路，不需要在这里重新配一套。
+判断服务负责快速评估是否值得接话，真正的回复仍由你给 AstrBot 配置的主模型生成。人设、上下文、记忆和图片继续走原有链路，不需要在这里重新配一套。
 
-**作者：木有知 · 版本：0.10.5 · AstrBot 4.26.8+（低于 5.0）· aiocqhttp 群聊与可选私聊**
+**作者：木有知 · 版本：0.11.0 · AstrBot 4.26.8+（低于 5.0）· aiocqhttp 群聊与可选私聊**
 
 ## 三步开始
 
 1. 在 AstrBot 插件市场或通过仓库地址安装本插件。
-2. 打开配置，设置“插件启用范围模式”和“插件工作群列表”，选择 Jev 服务并填入对应的 API Key。
+2. 打开配置，设置“插件启用范围模式”和“插件工作群列表”，选择判断服务预设并填入对应的 API Key。
 3. 保存。默认正式工作，参与程度为“自然”，不需要再关闭任何观察模式。
 
 `group_scope_mode=whitelist` 时只在 `scope_groups` 列出的群工作，`blacklist` 时在这些群以外工作。默认模式为 `whitelist`，群列表为 `215532038`、`1108263703`、`741379052`。旧配置未设置 `scope_groups` 时沿用 `enabled_sessions` 的群。
@@ -18,15 +18,16 @@ Jev 负责快速判断是否值得接话，真正的回复仍由你给 AstrBot �
 
 **已安装 WakePro 或其他主动唤醒插件时，请先停用被替代的主动回复入口，避免多个插件同时抢答。** 本插件可独立工作，不依赖 WakePro。
 
-## 选择 Jev 服务
+## 选择判断服务
 
-### 南北绿豆站（推荐）
+### 南北绿豆站双预设（填 Key 即用）
 
-在 [南北绿豆站](https://hajimi.165201.xyz) 注册并充值，创建 **Jev 分组**的 API 令牌；在插件里选择“南北绿豆站”，填入这枚 Key 即可。
+在 [南北绿豆站](https://hajimi.165201.xyz) 注册并创建对应分组令牌，在插件里直接选择预设并填入 Key 即可，地址和模型均已内置：
 
-上游官方号池由站点维护，不需要你另外购买、配置或管理 Jev 官方账号。插件不另外设置每分钟请求数或每日次数上限；账户余额和服务商实际可用性仍然有效。
+- **南北绿豆站 Jev（推荐）**：填入站内 **Jev 分组** Key，自动连接 `/v1/systemone`（`jev-latest`）。
+- **南北绿豆站 gemini-decision-1**：填入开通 **gemini-decision-1** 权限的 Key，自动连接 `/v1beta/decisions`（`gemini-decision-1`）。
 
-南北绿豆站由本插件作者运营，这里是自营渠道推荐。你也可以选择官方直连，插件功能不作区别。
+切换两种判断模型（或开启渠道互备）时，插件会自动匹配各自的概率分布门槛与请求超时，无需手动重调高级阈值。上游号池由站点维护，插件不另外设置每分钟请求数或每日次数上限；账户余额和服务商实际可用性仍然有效。南北绿豆站由本插件作者运营。
 
 ### Jev 官方
 
@@ -36,7 +37,7 @@ Jev 负责快速判断是否值得接话，真正的回复仍由你给 AstrBot �
 
 ## 接管点名与私聊
 
-默认沿用 0.9.0：群聊中的普通消息由 Jev 判断，@、昵称和 AstrBot 的 `wake_prefix` 呼叫走正常回复，私聊走原有处理。
+默认沿用 0.9.0：群聊中的普通消息由判断服务评估，@、昵称和 AstrBot 的 `wake_prefix` 呼叫走正常回复，私聊走原有处理。
 
 - 开启 `takeover_wake_messages` 后，工作群内的 @、昵称、引用 Bot 和前缀呼叫由插件合并并进入原生回复流程，不调用接话判断模型。`quiet` 风格不影响明确呼叫。
 - 开启 `enable_private_chat` 后，私聊直接进入回复流程，不受群工作范围影响；屏蔽目标、忽略用户、禁用会话和静音规则继续生效。
@@ -51,16 +52,19 @@ Jev 负责快速判断是否值得接话，真正的回复仍由你给 AstrBot �
 |---|---|---|
 | `takeover_wake_messages` | `false` | 接管群聊点名与前缀呼叫 |
 | `enable_private_chat` | `false` | 开启私聊直接回复与合并 |
-| `relay_mode` | `nanbei` | `typesafe` Jev 官方；`nanbei` 南北绿豆；`custom` 自定义 Jev 格式中转；`gemini_decision` Gemini Decision |
+| `relay_mode` | `nanbei` | `nanbei` 南北绿豆站 Jev；`nanbei_gemini` 南北绿豆站 gemini-decision-1；`typesafe` Jev 官方；`custom` 自定义 Jev 格式中转；`gemini_decision` 自定义 Gemini Decision |
+| `nanbei.keys` | 空列表 | 南北绿豆站 Jev 分组 Key（内置地址与 `jev-latest`） |
+| `nanbei_gemini.keys` | 空列表 | 南北绿豆站 gemini-decision-1 Key（内置地址与 `gemini-decision-1`） |
+| `typesafe.keys` | 空列表 | Jev 官方 `apikey_` Key |
 | `relay.base_url` | 空字符串 | 自定义 Jev 中转的 HTTPS 地址 |
 | `relay.api_key` | 空字符串 | 自定义 Jev 中转凭据 |
 | `relay.model` | `jev-latest` | 自定义 Jev 中转模型名 |
 | `relay.concurrency` | `4` | 自定义中转并发数，取值 1–20 |
-| `gemini_decision.endpoint` | 空字符串 | 支持 Gemini Decisions API 的 HTTPS 地址 |
-| `gemini_decision.keys` | 空列表 | 该服务的 API Key，支持多 Key 轮换 |
-| `gemini_decision.model` | `gemini-decision-1` | Gemini 判断模型名 |
+| `gemini_decision.endpoint` | 空字符串 | 自定义 Gemini Decisions API 的 HTTPS 地址 |
+| `gemini_decision.keys` | 空列表 | 自定义 Decisions 服务的 API Key，支持多 Key 轮换 |
+| `gemini_decision.model` | `gemini-decision-1` | 自定义 Gemini 判断模型名 |
 
-自定义中转必须讲 Jev 原生 `systemone` 协议（请求 `model/state/questions`，返回 `answers`），与官方和南北绿豆完全相同；不是 OpenAI `chat/completions`。以下地址等价：
+自定义 Jev 中转必须讲原生 `systemone` 协议（请求 `model/state/questions`，返回 `answers`），与官方和南北绿豆站 Jev 相同；不是 OpenAI `chat/completions`。以下地址等价：
 
 ```text
 https://relay.example
@@ -70,7 +74,7 @@ https://relay.example/v1/systemone
 
 带路径的地址如 `https://relay.example/proxy/v1` 会保留 `/proxy`。地址使用 HTTPS；凭据填在 Key 字段，不放入 URL。地址无效时插件照常加载，`jev状态` 会提示检查地址。
 
-Gemini Decision 服务须支持 `POST /v1beta/decisions`。插件将对话状态作为 JSON 文本传入，并把 Jev 的真假判断条件转换为 Gemini 格式；判断结果仍使用 `noul` 概率。使用南北绿豆站时，站点需要提供 Decisions 接口，并给所用 Key 开通该模型权限；仅修改 Jev 的模型名无法接入。
+Gemini Decision 渠道走 `POST /v1beta/decisions`，插件将对话状态编码为 JSON 输入，把真假判断条件转换为 `true_description` / `false_description`，并根据 `gemini-decision-1` 的概率分布自动对齐接话门槛与 15 秒请求超时。旧配置在 `gemini_decision` 中已填写 `https://hajimi.165201.xyz` 时，升级会自动同步 Key 至 `nanbei_gemini` 预设。
 
 默认只用所选服务。显式开启 `allow_channel_fallback` 后，其余已配置的判断服务作为备用，只在请求发出前选择；同一次调用遇明确拒绝后的再尝试仍由 `retry_explicit_rejection` 控制。日志只记录安全错误分类与 Key 摘要。
 
@@ -152,15 +156,15 @@ Jev 本身是文字判断模型，不识别图片像素。毫无配文和对话�
 
 **本站 Key 能用于其他工具吗？**
 
-可以用于支持 **Jev 原生请求**且允许自定义服务地址的工具，不绑定本插件：
+可以用于支持 **Jev 原生请求**或 **Gemini Decisions API** 且允许自定义服务地址的工具，不绑定本插件：
 
-| 项目 | 值 |
-|---|---|
-| 完整接口 | `https://hajimi.165201.xyz/v1/systemone` |
-| Base URL（工具自行拼接 `/systemone` 时） | `https://hajimi.165201.xyz/v1` |
-| 模型 | `jev-latest` |
-| 鉴权 | `Authorization: Bearer 你的南北站Key` |
-| 请求字段 | `model`、`state`、`questions` |
+| 项目 | 南北绿豆站 Jev | 南北绿豆站 gemini-decision-1 |
+|---|---|---|
+| 完整接口 | `https://hajimi.165201.xyz/v1/systemone` | `https://hajimi.165201.xyz/v1beta/decisions` |
+| Base URL | `https://hajimi.165201.xyz/v1` | `https://hajimi.165201.xyz/v1beta` |
+| 模型 | `jev-latest` | `gemini-decision-1` |
+| 鉴权 | `Authorization: Bearer 你的南北站Key` | `x-goog-api-key: 你的南北站Key`（或 `Bearer`） |
+| 请求字段 | `model`、`state`、`questions` | `model`、`input`、`questions` |
 
 支持 `noul`、`choice`、`score` 三类判断。它不是普通聊天接口，不能把 OpenAI 的 `messages` 请求直接当作 Jev 原生请求，也不提供流式聊天或原生看图能力。
 

@@ -1,5 +1,11 @@
 # 更新记录
 
+## 0.11.0 · 2026-11-18
+
+- 内置 `nanbei`（南北绿豆站 Jev）与 `nanbei_gemini`（南北绿豆站 `gemini-decision-1`）双预设，两个预设均只展示 API Key 输入框，填 Key 即可直接使用；旧版填写过 `hajimi.165201.xyz` 的 `gemini_decision` 配置自动同步至新预设。
+- 按实际响应渠道自动对齐 `gemini-decision-1` 与 `jev-latest` 的接话概率门槛（覆盖 `natural`、`classic` 续聊/加入与临界审计），切换渠道或开启渠道互备时无需手动改阈值。
+- Gemini Decision 请求自动保障至少 15 秒超时上限并计入序列化后的整包字节预算；南北绿豆站 Decisions 接口返回 403 权限/余额拒绝时按 60 秒临时退避处理，不再永久停用 Key。
+
 ## 0.10.9 · 2026-10-14
 
 - 第三方以 `asyncio.TaskGroup` 包装消息发送时，主动取消会正确结束投递并释放会话资源；真实发送错误继续按错误路径记录。

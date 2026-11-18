@@ -54,7 +54,9 @@ from .delivery import (
     plan_onebot,
 )
 from .policy import (
+    GEMINI_DECISION_CHANNELS,
     Verdict,
+    calibrate_threshold,
     decide,
     estimate_tokens,
     fit_state,
@@ -1739,7 +1741,12 @@ class JevActiveReply(Star):
                     response = await self._judge(
                         event, state, questions_for(self.config)
                     )
-                    verdict = self._social_verdict(response["values"], active, recent)
+                    verdict = self._social_verdict(
+                        response["values"],
+                        active,
+                        recent,
+                        response.get("channel", ""),
+                    )
                 except Exception as exc:
                     if isinstance(exc, DecisionError):
                         self._note(event, exc.code, {"status": exc.status})
@@ -1759,7 +1766,9 @@ class JevActiveReply(Star):
                 "truncated": state["truncated"],
                 "stage_ms": round((time.monotonic() - decision_started) * 1000),
             }
-            if self._boundary_decision(response.get("values", {}), recent):
+            if self._boundary_decision(
+                response.get("values", {}), recent, response.get("channel", "")
+            ):
                 details["trigger_preview"] = audit_preview(target.get("content", ""))
             self._note(
                 event,
@@ -1899,17 +1908,24 @@ class JevActiveReply(Star):
             room.release(meta["ticket"])
         self._note(event, reason)
 
-    def _social_verdict(self, values, active, recent):
+    def _social_verdict(self, values, active, recent, channel=""):
         if self._cfg("decision_mode", "classic") == "natural":
-            return natural_decide(values, self._cfg("style", "balanced"), self.config)
+            return natural_decide(
+                values, self._cfg("style", "balanced"), self.config, channel=channel
+            )
         verdict = decide(
-            values, active, recent, self._cfg("style", "balanced"), self.config
+            values,
+            active,
+            recent,
+            self._cfg("style", "balanced"),
+            self.config,
+            channel=channel,
         )
         if (
             not verdict.speak
             and verdict.reason == "uncertain_or_low_value"
             and self._cfg("uncertain_adjudication", True)
-            and values["worthwhile"] >= 0.55
+            and values["worthwhile"] >= calibrate_threshold(0.55, channel)
             and values["intrusive"] <= 0.25
         ):
             return Verdict(True, "adjudicate", "native_context_adjudication")
@@ -1973,7 +1989,9 @@ class JevActiveReply(Star):
                 <= float(self._cfg("continuation_seconds", 180))
             )
             recent = sum(now - stamp < 120 for stamp in room.sent_times)
-            verdict = self._social_verdict(response["values"], active, recent)
+            verdict = self._social_verdict(
+                response["values"], active, recent, response.get("channel", "")
+            )
             if not verdict.speak:
                 room.last_judged_text = str(target.get("content", ""))[:4096]
                 room.last_judged_at = now
@@ -1990,16 +2008,21 @@ class JevActiveReply(Star):
         self._note(event, "history_refresh_admitted")
         return state, verdict
 
-    def _boundary_decision(self, values, recent=0):
+    def _boundary_decision(self, values, recent=0, channel=""):
         if self._cfg("decision_mode", "classic") == "natural":
             threshold = float(self._cfg("natural_reply_threshold", 0.5))
             threshold += {"quiet": 0.1, "balanced": 0, "sociable": -0.05}.get(
                 self._cfg("style", "balanced"), 0
             )
-            thresholds = [("reply_now", min(0.95, max(0.05, threshold)))]
+            thresholds = [("reply_now", calibrate_threshold(threshold, channel))]
         else:
             thresholds = [
-                (name, float(self._cfg(key, default)))
+                (
+                    name,
+                    calibrate_threshold(float(self._cfg(key, default)), channel)
+                    if name == "worthwhile"
+                    else float(self._cfg(key, default)),
+                )
                 for name, key, default in (
                     ("addressed", "address_threshold", 0.8),
                     ("continuation", "continuation_threshold", 0.7),
@@ -2011,9 +2034,14 @@ class JevActiveReply(Star):
                 self._cfg("style", "balanced"), 0.78
             )
             join += float(self._cfg("join_threshold_offset", 0)) + 0.06 * recent
+            join_cutoff = (
+                min(0.99, calibrate_threshold(min(0.95, max(0.1, join)), channel))
+                if channel in GEMINI_DECISION_CHANNELS
+                else min(0.99, max(0.1, join))
+            )
             thresholds.extend(
                 [
-                    ("worthwhile", min(0.99, max(0.1, join))),
+                    ("worthwhile", join_cutoff),
                     ("intrusive", float(self._cfg("join_intrusion_ceiling", 0.2))),
                 ]
             )
@@ -2855,14 +2883,15 @@ class JevActiveReply(Star):
             await asyncio.shield(self.audit_task)
         pools = [pool.status() for pool in self.client.pools.values()]
         lines = [
-            "Jev 主动回复插件 0.10.9 · 木有知",
+            "Jev 主动回复插件 0.11.0 · 木有知",
             f"当前会话：{'已启用' if self._enabled(event) else '未启用'}",
         ]
         names = {
-            "nanbei": "南北绿豆站",
+            "nanbei": "南北绿豆站 Jev",
+            "nanbei_gemini": "南北绿豆站 gemini-decision-1",
             "typesafe": "Jev 官方",
             "custom": "自定义 Jev 中转",
-            "gemini_decision": "Gemini Decision",
+            "gemini_decision": "自定义 Gemini Decision",
         }
         lines.append(
             "判断服务：" + names.get(self._cfg("relay_mode", "nanbei"), "未知")

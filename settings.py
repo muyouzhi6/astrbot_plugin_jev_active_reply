@@ -8,6 +8,8 @@ from pathlib import Path
 from datetime import datetime
 import tempfile
 
+from urllib.parse import urlsplit
+
 try:
     from astrbot.api import logger
 except Exception:  # pragma: no cover - only outside AstrBot
@@ -110,9 +112,56 @@ def migrate_groups(raw):
     return changed
 
 
-RELAY_MODES = ("typesafe", "nanbei", "custom", "gemini_decision")
+RELAY_MODES = ("nanbei", "nanbei_gemini", "typesafe", "custom", "gemini_decision")
 RELAY_CONFIG_VERSION = 1
 DEFAULT_SCOPE_GROUPS = ["215532038", "1108263703", "741379052"]
+
+
+def _is_nanbei_decisions_endpoint(value) -> bool:
+    raw_url = str(value or "").strip().rstrip("/")
+    if not raw_url:
+        return False
+    try:
+        parsed = urlsplit(raw_url)
+    except ValueError:
+        return False
+    if parsed.scheme != "https" or parsed.hostname != "hajimi.165201.xyz":
+        return False
+    return parsed.path.rstrip("/") in ("", "/v1beta", "/v1beta/decisions")
+
+
+def migrate_nanbei_gemini(raw) -> bool:
+    """Populate the Nanbei gemini-decision-1 preset from an existing site config."""
+    gd = raw.get("gemini_decision")
+    if not isinstance(gd, dict):
+        return False
+    if not _is_nanbei_decisions_endpoint(gd.get("endpoint")):
+        return False
+    if str(gd.get("model") or "gemini-decision-1").strip() != "gemini-decision-1":
+        return False
+    gd_keys = [
+        k.strip() for k in (gd.get("keys") or []) if isinstance(k, str) and k.strip()
+    ]
+    if not gd_keys:
+        return False
+    changed = False
+    ng = raw.get("nanbei_gemini")
+    ng_keys = (ng or {}).get("keys") if isinstance(ng, dict) else None
+    if not (isinstance(ng_keys, list) and any(str(k).strip() for k in ng_keys)):
+        section = raw.setdefault("nanbei_gemini", {})
+        if not isinstance(section, dict):
+            section = {}
+            raw["nanbei_gemini"] = section
+        section.setdefault("endpoint", "https://hajimi.165201.xyz/v1beta/decisions")
+        section.setdefault("model", "gemini-decision-1")
+        section.setdefault("concurrency", int(gd.get("concurrency", 8) or 8))
+        section.setdefault("daily_request_limit", 0)
+        section["keys"] = list(dict.fromkeys(gd_keys))
+        changed = True
+    if raw.get("relay_mode") == "gemini_decision":
+        raw["relay_mode"] = "nanbei_gemini"
+        changed = True
+    return changed
 
 
 def migrate_scope(raw):
@@ -143,7 +192,7 @@ def migrate_relay(raw):
     mode = raw.get("relay_mode")
     if mode in (None, "", "jev"):
         new = primary
-    elif mode in ("typesafe", "nanbei", "gemini_decision"):
+    elif mode in ("typesafe", "nanbei", "nanbei_gemini", "gemini_decision"):
         new = mode
     else:
         new = "nanbei"
@@ -176,7 +225,9 @@ def migrate_config_file(path):
     raw = json.loads(original.decode("utf-8-sig"))
     changed = migrate_scope(raw)
     changed = migrate_groups(raw) or changed
-    if not migrate_relay(raw) and not changed:
+    changed = migrate_relay(raw) or changed
+    changed = migrate_nanbei_gemini(raw) or changed
+    if not changed:
         return
     backup = path.with_name(
         path.name + datetime.now().strftime(".%Y%m%d-%H%M%S-%f.bak")
@@ -207,6 +258,7 @@ class ConfigView(MutableMapping):
         advanced = raw.get("advanced")
         changed = migrate_scope(raw)
         changed = migrate_relay(raw) or changed
+        changed = migrate_nanbei_gemini(raw) or changed
         for obsolete in ("mindshub", "mindshub_air"):
             if obsolete in raw:
                 del raw[obsolete]

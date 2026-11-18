@@ -222,7 +222,7 @@ def test_real_core_schema_roundtrip_preserves_old_values_and_new_ui_edits(tmp_pa
     assert len(again) == len(dict(again))
     for group, keys in GROUPS.items():
         assert all(again.raw["advanced"][group][key] is not None for key in keys)
-    assert len([field for field in schema.values() if not field.get("invisible")]) == 19
+    assert len([field for field in schema.values() if not field.get("invisible")]) == 20
     assert schema["advanced"]["condition"] == {"show_advanced": True}
     assert schema["dry_run"]["invisible"] and not again["dry_run"]
 
@@ -235,9 +235,34 @@ def test_new_install_defaults_fast_without_local_daily_cap(tmp_path):
     assert config["decision_mode"] == "natural"
     assert config["second_review"] == "adaptive"
     assert config["image_decision_mode"] == "text_gate"
-    for kind in ("typesafe", "nanbei"):
+    for kind in ("typesafe", "nanbei", "nanbei_gemini"):
         assert config[kind]["daily_request_limit"] == 0
         assert KeyPool(kind, {"keys": ["test-key"]}).daily_limit == 0
+
+
+@pytest.mark.asyncio
+async def test_plugin_evaluation_calibrates_by_answering_channel(env):
+    env.cfg.update(
+        decision_mode="natural",
+        style="quiet",
+        natural_reply_threshold=0.6,
+        second_review="adaptive",
+    )
+    env.plugin.client.evaluate = AsyncMock(
+        return_value={"values": {"reply_now": 0.55}, "channel": "nanbei"}
+    )
+    quiet_ev = base.event(mid="msg-jev")
+    await env.plugin.on_message(quiet_ev)
+    assert quiet_ev.get_extra(MARK) is None
+
+    room = env.plugin.rooms.get(quiet_ev.unified_msg_origin)
+    room.evaluated_at = -1e12
+    env.plugin.client.evaluate = AsyncMock(
+        return_value={"values": {"reply_now": 0.55}, "channel": "nanbei_gemini"}
+    )
+    gd_ev = base.event(mid="msg-gd", text="语文还要写作文")
+    await env.plugin.on_message(gd_ev)
+    assert gd_ev.get_extra(MARK)["mode"] == "natural"
 
 
 @pytest.mark.asyncio

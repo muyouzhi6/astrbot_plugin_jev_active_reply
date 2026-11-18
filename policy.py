@@ -86,14 +86,39 @@ FRESHNESS_QUESTIONS = {
 }
 
 
-def natural_decide(values, style="balanced", tuning=None):
+GEMINI_DECISION_CHANNELS = ("nanbei_gemini", "gemini_decision")
+
+
+def calibrate_threshold(threshold: float, channel: str = "") -> float:
+    """Align Jev-tuned social desirability cutoffs with Gemini Decision's prior."""
+    if channel in GEMINI_DECISION_CHANNELS:
+        return min(0.95, max(0.05, round(0.6 * threshold + 0.06, 4)))
+    return min(0.95, max(0.05, threshold))
+
+
+def gemini_questions(questions: dict) -> dict:
+    converted = {}
+    for name, question in questions.items():
+        item = {k: v for k, v in question.items() if k != "criteria"}
+        criteria = question.get("criteria")
+        if isinstance(criteria, dict):
+            item["criteria"] = {
+                f"{key}_description": value
+                for key, value in criteria.items()
+                if key in ("true", "false")
+            }
+        converted[name] = item
+    return converted
+
+
+def natural_decide(values, style="balanced", tuning=None, channel=""):
     tuning = tuning or {}
     value = values.get("reply_now")
     if not isinstance(value, (int, float)) or not 0 <= value <= 1:
         return Verdict(False, "observe", "missing_judgment")
     threshold = float(tuning.get("natural_reply_threshold", 0.5))
     threshold += {"quiet": 0.1, "balanced": 0, "sociable": -0.05}.get(style, 0)
-    if value >= min(0.95, max(0.05, threshold)):
+    if value >= calibrate_threshold(threshold, channel):
         return Verdict(True, "natural", "natural_reply")
     return Verdict(False, "observe", "natural_silence")
 
@@ -111,6 +136,7 @@ def decide(
     recent_initiations: int,
     style="balanced",
     tuning=None,
+    channel="",
 ) -> Verdict:
     if set(QUESTIONS) - values.keys():
         return Verdict(False, "observe", "missing_judgment")
@@ -119,7 +145,9 @@ def decide(
     if intrusive >= float(tuning.get("intrusion_threshold", 0.45)):
         return Verdict(False, "observe", "intrusive")
     # Social continuation is not licensed merely because a sender ID matches.
-    minimum = float(tuning.get("response_value_threshold", 0.50))
+    minimum = calibrate_threshold(
+        float(tuning.get("response_value_threshold", 0.50)), channel
+    )
     if (
         active_thread
         and continuation >= float(tuning.get("continuation_threshold", 0.70))
@@ -132,14 +160,13 @@ def decide(
     ):
         return Verdict(True, "respond", "implicit_address")
     base = {"quiet": 0.86, "balanced": 0.78, "sociable": 0.70}.get(style, 0.78)
-    threshold = min(
-        0.99,
-        max(
-            0.1,
-            base
-            + float(tuning.get("join_threshold_offset", 0))
-            + 0.06 * recent_initiations,
-        ),
+    raw_join = (
+        base + float(tuning.get("join_threshold_offset", 0)) + 0.06 * recent_initiations
+    )
+    threshold = (
+        min(0.99, calibrate_threshold(min(0.95, max(0.1, raw_join)), channel))
+        if channel in GEMINI_DECISION_CHANNELS
+        else min(0.99, max(0.1, raw_join))
     )
     if worthwhile >= threshold and intrusive <= float(
         tuning.get("join_intrusion_ceiling", 0.20)
@@ -308,6 +335,19 @@ def fit_state(original, questions, config=None):
         "safety_margin": margin,
     }
 
+    uses_gemini = config.get("relay_mode") in GEMINI_DECISION_CHANNELS or (
+        bool(config.get("allow_channel_fallback"))
+        and any(
+            isinstance((config.get(k) or {}).get("keys"), list)
+            and any(
+                isinstance(x, str) and x.strip()
+                for x in (config.get(k) or {}).get("keys", [])
+            )
+            for k in GEMINI_DECISION_CHANNELS
+        )
+    )
+    converted_questions = gemini_questions(questions) if uses_gemini else None
+
     def fits():
         size = len(
             json.dumps(
@@ -315,6 +355,20 @@ def fit_state(original, questions, config=None):
                 ensure_ascii=False,
             ).encode()
         )
+        if converted_questions is not None:
+            gemini_size = len(
+                json.dumps(
+                    {
+                        "model": "gemini-decision-1",
+                        "input": json.dumps(
+                            state, ensure_ascii=False, separators=(",", ":")
+                        ),
+                        "questions": converted_questions,
+                    },
+                    ensure_ascii=False,
+                ).encode()
+            )
+            size = max(size, gemini_size)
         tokens = estimate_tokens(state)
         return (
             size <= byte_budget

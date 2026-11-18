@@ -15,23 +15,66 @@
     "type": "string",
     "default": "nanbei",
     "options": [
-      "typesafe",
       "nanbei",
+      "nanbei_gemini",
+      "typesafe",
       "custom",
       "gemini_decision"
     ],
     "labels": [
+      "南北绿豆站 Jev（推荐）",
+      "南北绿豆站 gemini-decision-1",
       "Jev 官方",
-      "南北绿豆（推荐）",
       "自定义 Jev 格式中转",
-      "Gemini Decision"
+      "自定义 Gemini Decision"
     ],
     "description": "判断服务",
-    "hint": "选择 Jev 或 Gemini Decision 判断服务。开启渠道互备时，其余已配置的服务作为备用。"
+    "hint": "两个南北绿豆站预设填入对应分组 Key 即可使用；切换服务时自动匹配阈值与超时。开启渠道互备时，其余已配置的服务作为备用。"
+  },
+  "nanbei_gemini": {
+    "type": "object",
+    "description": "南北绿豆站 gemini-decision-1",
+    "condition": {
+      "relay_mode": "nanbei_gemini"
+    },
+    "items": {
+      "keys": {
+        "type": "list",
+        "default": [],
+        "description": "API Key",
+        "hint": "填写南北绿豆站开通 gemini-decision-1 权限的 Key；支持多枚轮换。",
+        "invisible": false
+      },
+      "endpoint": {
+        "type": "string",
+        "default": "https://hajimi.165201.xyz/v1beta/decisions",
+        "description": "南北绿豆站 Decisions 接口",
+        "invisible": true
+      },
+      "model": {
+        "type": "string",
+        "default": "gemini-decision-1",
+        "description": "本站判断模型名称",
+        "invisible": true
+      },
+      "concurrency": {
+        "type": "int",
+        "default": 8,
+        "description": "判断请求并发上限",
+        "invisible": true
+      },
+      "daily_request_limit": {
+        "type": "int",
+        "default": 0,
+        "description": "兼容旧配置（默认不限制）",
+        "invisible": true
+      }
+    },
+    "invisible": false
   },
   "gemini_decision": {
     "type": "object",
-    "description": "Gemini Decision",
+    "description": "自定义 Gemini Decision",
     "condition": {"relay_mode": "gemini_decision"},
     "items": {
       "endpoint": {
@@ -130,13 +173,13 @@
   },
   "nanbei": {
     "type": "object",
-    "description": "南北绿豆站",
+    "description": "南北绿豆站 Jev",
     "items": {
       "keys": {
         "type": "list",
         "default": [],
         "description": "API Key",
-        "hint": "使用南北绿豆站 Jev 分组的 Key；支持多枚。",
+        "hint": "填写南北绿豆站 Jev 分组的 Key；支持多枚轮换。",
         "invisible": false
       },
       "quota_group_ids": {

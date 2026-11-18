@@ -384,8 +384,9 @@ def test_new_config_defaults_and_secret_schema():
     assert schema["enable_private_chat"]["default"] is False
     assert schema["relay_mode"]["default"] == "nanbei"
     assert schema["relay_mode"]["options"] == [
-        "typesafe",
         "nanbei",
+        "nanbei_gemini",
+        "typesafe",
         "custom",
         "gemini_decision",
     ]
