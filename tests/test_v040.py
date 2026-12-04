@@ -179,18 +179,44 @@ async def test_followups_release_exact_runner_without_consuming_or_touching_othe
 ):
     from astrbot.core.pipeline.process_stage import follow_up
     from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
+    from .. import bridge
 
     ev = base.event()
     ticket = NS(consumed=False, resolved=asyncio.Event())
     runner = ToolLoopAgentRunner.__new__(ToolLoopAgentRunner)
     runner.run_context = NS(context=NS(event=ev))
     runner._pending_follow_ups = [ticket]
-    monkeypatch.setitem(follow_up._ACTIVE_AGENT_RUNNERS, ev.unified_msg_origin, runner)
-    assert silence.release_follow_ups(base.event(mid="different")) == 0
-    assert not ticket.resolved.is_set()
-    assert silence.release_follow_ups(ev) == 1
-    assert ticket.resolved.is_set() and not ticket.consumed
-    assert not runner._pending_follow_ups
+    runner._steering_signal = asyncio.Event()
+    runner._steering_signal.set()
+    active_runners = getattr(follow_up, "_ACTIVE_AGENT_RUNNERS", None)
+    if active_runners is not None:
+        monkeypatch.setitem(active_runners, ev.unified_msg_origin, runner)
+        assert silence.release_follow_ups(base.event(mid="different")) == 0
+        assert not ticket.resolved.is_set()
+        assert silence.release_follow_ups(ev) == 1
+        assert ticket.resolved.is_set() and not ticket.consumed
+        assert not runner._pending_follow_ups
+    else:
+        from astrbot.core.agent.runtime import InputReceipt
+
+        receipt = InputReceipt()
+        session = NS(_runner=runner, _steering=[(ticket, receipt)])
+        turn = NS(done=False, input=NS(event=ev), session=session)
+        runtime = NS(
+            active_turn=lambda umo: turn if umo == ev.unified_msg_origin else None
+        )
+        ctx = NS(agent=NS(_runtimes={"astrbot": runtime}))
+        bridge.register_context(ctx)
+        try:
+            assert silence.release_follow_ups(base.event(mid="different")) == 0
+            assert not ticket.resolved.is_set() and not receipt.done()
+            assert silence.release_follow_ups(ev) == 1
+            assert ticket.resolved.is_set() and not ticket.consumed
+            assert receipt.done() and (await receipt) is False
+            assert not runner._pending_follow_ups
+            assert not session._steering
+        finally:
+            bridge.unregister_context(ctx)
 
 
 @pytest.mark.asyncio
@@ -271,6 +297,7 @@ async def test_native_tool_loop_transitions_done_on_silence_without_provider_cal
     ev = await env.admit()
     tool = NS(
         name="keep_silent",
+        active=True,
         handler=env.plugin.keep_silent,
         parameters={"properties": {"reason": {"type": "string"}}},
     )
@@ -283,7 +310,10 @@ async def test_native_tool_loop_transitions_done_on_silence_without_provider_cal
     runner.stats = NS(end_time=0)
     runner._state = AgentState.RUNNING
     runner._pending_follow_ups = []
+    runner._steering_signal = asyncio.Event()
     runner._abort_signal = asyncio.Event()
+    runner._events = NS(active=False)
+    runner._tool_execution_started = False
     runner._track_tool_call_streak = lambda *a: 1
     runner._build_repeated_tool_call_guidance = lambda *a: ""
     runner.agent_hooks = NS(on_tool_start=AsyncMock(), on_tool_end=AsyncMock())

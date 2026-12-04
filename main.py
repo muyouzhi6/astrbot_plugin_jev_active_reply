@@ -105,6 +105,7 @@ class JevActiveReply(Star):
         self.config_lock = asyncio.Lock()
         self.metrics = Metrics()
         self.summary_timer = None
+        bridge.register_context(self.context)
         install_completion_adapter()
         install_send_tool_adapter(MARK)
 
@@ -138,6 +139,7 @@ class JevActiveReply(Star):
         if (
             self.closed
             or not self._cfg("enabled", True)
+            or getattr(event, "event_kind", None) == "agent_wakeup"
             or (event.is_private_chat() and not self._cfg("enable_private_chat", False))
             or event.get_platform_name() != "aiocqhttp"
         ):
@@ -1353,12 +1355,8 @@ class JevActiveReply(Star):
 
     @staticmethod
     def _runner_type(settings):
-        """Agent runner type across AstrBot config shapes (4.28 and 4.26)."""
-        settings = settings or {}
-        runner = (settings.get("agent_runner") or {}).get("runner_type")
-        if runner in (None, ""):
-            runner = (settings.get("provider_settings") or {}).get("agent_runner_type")
-        return runner or "local"
+        """Agent runner type across AstrBot config shapes (4.30, 4.28, and 4.26)."""
+        return bridge.runner_type(settings)
 
     def _native_runner_is_local(self, event):
         # Third-party runners (Dify/Coze/...) keep their native wake path:
@@ -2883,7 +2881,7 @@ class JevActiveReply(Star):
             await asyncio.shield(self.audit_task)
         pools = [pool.status() for pool in self.client.pools.values()]
         lines = [
-            "Jev 主动回复插件 0.11.0 · 木有知",
+            "Jev 主动回复插件 0.12.0 · 木有知",
             f"当前会话：{'已启用' if self._enabled(event) else '未启用'}",
         ]
         names = {
@@ -2950,4 +2948,5 @@ class JevActiveReply(Star):
             await asyncio.gather(self.audit_task, return_exceptions=True)
         self.split_adapters.restore()
         self.ignored_background.clear()
+        bridge.unregister_context(self.context)
         await self.ledger.aclose()

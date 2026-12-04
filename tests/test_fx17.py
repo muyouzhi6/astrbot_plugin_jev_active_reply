@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from astrbot.api.message_components import Image, Plain
-from astrbot.core.tools.message_tools import SendMessageToUserTool
+try:
+    from astrbot.core.astr_agent_runtime.tools.message_tools import (
+        SendMessageToUserTool,
+    )
+except ModuleNotFoundError:
+    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
 from ..main import MARK
 from .. import bridge, silence
@@ -47,7 +52,14 @@ async def test_tool_does_not_drop_distinct_followup_body(
     try:
         await asyncio.wait_for(entered.wait(), 4)
         result = await SendMessageToUserTool().call(
-            NS(context=NS(event=event, context=env.ctx)),
+            NS(
+                context=NS(
+                    event=event,
+                    context=env.ctx,
+                    _output_turn=None,
+                    send_to_user=True,
+                )
+            ),
             messages=[
                 {"type": "plain", "text": "Tool introduction."}
                 if tool_type == "plain"
@@ -82,7 +94,14 @@ async def test_tool_exact_text_echo_is_not_repeated(env):
     try:
         await asyncio.wait_for(entered.wait(), 4)
         result = await SendMessageToUserTool().call(
-            NS(context=NS(event=event, context=env.ctx)),
+            NS(
+                context=NS(
+                    event=event,
+                    context=env.ctx,
+                    _output_turn=None,
+                    send_to_user=True,
+                )
+            ),
             messages=[{"type": "plain", "text": "Exact answer."}],
         )
         assert "Message sent" in result

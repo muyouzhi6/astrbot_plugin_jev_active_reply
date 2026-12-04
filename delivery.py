@@ -2,6 +2,7 @@
 
 import copy
 from collections.abc import Mapping
+from contextlib import aclosing
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
@@ -11,10 +12,15 @@ from aiocqhttp.message import Message
 from astrbot.api import logger
 from astrbot.api.message_components import Node, Nodes
 
-from . import silence
+from . import bridge, silence
 
 
 _cancel_scope_event = ContextVar("jev_cancel_scope_event", default=None)
+_error_suppression_event = ContextVar("jev_error_suppression_event", default=None)
+
+
+class _SuppressedGenerationError(BaseException):
+    """Abort Core's technical error reply while letting stage finally blocks run."""
 
 
 def _finish_cancel(event, reason):
@@ -93,11 +99,57 @@ async def plan_onebot(event, fragments):
     return action, {**target, "messages" if forward else "message": parts}
 
 
+def _wrap_error_message_extractor(module):
+    original = getattr(module, "extract_persona_custom_error_message_from_event", None)
+    if not callable(original) or getattr(original, "_jev_error_hook", False):
+        return
+
+    @wraps(original)
+    def extractor(event, *args, **kwargs):
+        if _error_suppression_event.get() is event:
+            failed = event.get_extra("_jev_generation_failed")
+            if failed is not None:
+                failed()
+                raise _SuppressedGenerationError()
+        return original(event, *args, **kwargs)
+
+    extractor._jev_error_hook = True
+    module.extract_persona_custom_error_message_from_event = extractor
+
+
+def _wrap_present_turn(module):
+    original = getattr(module, "present_turn", None)
+    if not callable(original) or getattr(original, "_jev_present_turn", False):
+        return
+
+    @wraps(original)
+    async def present(turn, *args, **kwargs):
+        event = getattr(getattr(turn, "input", None), "event", None)
+        async with aclosing(original(turn, *args, **kwargs)) as chains:
+            while True:
+                token = _error_suppression_event.set(event)
+                try:
+                    chain = await anext(chains)
+                except StopAsyncIteration:
+                    break
+                except _SuppressedGenerationError:
+                    return
+                finally:
+                    _error_suppression_event.reset(token)
+                yield chain
+
+    present._jev_present_turn = True
+    module.present_turn = present
+
+
 def install_completion_adapter():
     """Core has no completion hook for empty/stopped results; scope by event."""
     from astrbot.core.pipeline.process_stage.stage import ProcessStage
     from astrbot.core.pipeline.respond.stage import RespondStage
     from astrbot.core.pipeline.scheduler import PipelineScheduler
+    from astrbot.core.pipeline.process_stage.method.agent_sub_stages import (
+        internal as internal_module,
+    )
     from astrbot.core.pipeline.process_stage.method.agent_sub_stages.internal import (
         InternalAgentSubStage,
     )
@@ -109,8 +161,11 @@ def install_completion_adapter():
     @wraps(original)
     async def process(stage, event):
         try:
-            async for item in original(stage, event):
-                yield item
+            async with aclosing(original(stage, event)) as items:
+                async for item in items:
+                    yield item
+        except GeneratorExit:
+            raise
         except BaseException:
             failed = event.get_extra("_jev_generation_failed")
             if failed is not None:
@@ -121,60 +176,103 @@ def install_completion_adapter():
             if finish is not None:
                 await finish()
 
-    process._jev_completion = True
-    ProcessStage.process = process
+    original_error = getattr(InternalAgentSubStage, "_send_llm_error_message", None)
+    if callable(original_error) and not getattr(original_error, "_jev_error_hook", False):
 
-    original_error = InternalAgentSubStage._send_llm_error_message
+        @wraps(original_error)
+        async def error(stage, event, message):
+            failed = event.get_extra("_jev_generation_failed")
+            if failed is not None:
+                failed()
+                return
+            return await original_error(stage, event, message)
 
-    @wraps(original_error)
-    async def error(stage, event, message):
-        failed = event.get_extra("_jev_generation_failed")
-        if failed is not None:
-            failed()
-            return
-        return await original_error(stage, event, message)
+        error._jev_error_hook = True
+        InternalAgentSubStage._send_llm_error_message = error
 
-    InternalAgentSubStage._send_llm_error_message = error
+    original_internal_process = InternalAgentSubStage.process
+    if not getattr(original_internal_process, "_jev_internal_process", False):
+
+        @wraps(original_internal_process)
+        async def internal_process(stage, event, *args, **kwargs):
+            bridge.register_runtimes(
+                getattr(getattr(stage, "ctx", None), "agent_runtimes", None)
+            )
+            async with aclosing(
+                original_internal_process(stage, event, *args, **kwargs)
+            ) as outputs:
+                while True:
+                    token = _error_suppression_event.set(event)
+                    try:
+                        item = await anext(outputs)
+                    except StopAsyncIteration:
+                        break
+                    except _SuppressedGenerationError:
+                        return
+                    finally:
+                        _error_suppression_event.reset(token)
+                    yield item
+
+        internal_process._jev_internal_process = True
+        InternalAgentSubStage.process = internal_process
+
+    _wrap_error_message_extractor(internal_module)
+    _wrap_present_turn(internal_module)
+    try:
+        from astrbot.core import agent_output as agent_output_module
+    except ModuleNotFoundError:
+        agent_output_module = None
+    if agent_output_module is not None:
+        _wrap_error_message_extractor(agent_output_module)
+        _wrap_present_turn(agent_output_module)
 
     original_stages = PipelineScheduler._process_stages
+    if not getattr(original_stages, "_jev_stages", False):
 
-    @wraps(original_stages)
-    async def stages(scheduler, event, from_stage=0):
-        try:
-            return await original_stages(scheduler, event, from_stage)
-        finally:
-            if from_stage == 0:
-                finish = event.get_extra("_jev_complete_output")
-                if finish is not None:
-                    await finish()
+        @wraps(original_stages)
+        async def stages(scheduler, event, from_stage=0):
+            try:
+                return await original_stages(scheduler, event, from_stage)
+            finally:
+                if from_stage == 0:
+                    finish = event.get_extra("_jev_complete_output")
+                    if finish is not None:
+                        await finish()
 
-    PipelineScheduler._process_stages = stages
+        stages._jev_stages = True
+        PipelineScheduler._process_stages = stages
+
     original_respond = RespondStage.process
+    if not getattr(original_respond, "_jev_respond", False):
 
-    @wraps(original_respond)
-    async def respond(stage, event):
-        if event.get_extra("_jev_complete_output") is not None:
-            # A required turn submits once; Core's per-part delays cannot apply.
-            stage = copy.copy(stage)
-            stage.enable_seg = False
-        token = _cancel_scope_event.set(event)
-        try:
-            return await original_respond(stage, event)
-        except PipelineDeliveryCancelled as exc:
-            event.clear_result()
-            _finish_cancel(event, str(exc))
-            return None
-        except BaseExceptionGroup as exc:
-            reason = cancellation_reason(exc)
-            if reason is None:
-                raise
-            event.clear_result()
-            _finish_cancel(event, reason)
-            return None
-        finally:
-            _cancel_scope_event.reset(token)
+        @wraps(original_respond)
+        async def respond(stage, event):
+            if event.get_extra("_jev_complete_output") is not None:
+                # A required turn submits once; Core's per-part delays cannot apply.
+                stage = copy.copy(stage)
+                stage.enable_seg = False
+            token = _cancel_scope_event.set(event)
+            try:
+                return await original_respond(stage, event)
+            except PipelineDeliveryCancelled as exc:
+                event.clear_result()
+                _finish_cancel(event, str(exc))
+                return None
+            except BaseExceptionGroup as exc:
+                reason = cancellation_reason(exc)
+                if reason is None:
+                    raise
+                event.clear_result()
+                _finish_cancel(event, reason)
+                return None
+            finally:
+                _cancel_scope_event.reset(token)
 
-    RespondStage.process = respond
+        respond._jev_respond = True
+        RespondStage.process = respond
+
+    process._jev_completion = True
+    ProcessStage.process = process
 
 
 def install_native_reply_guard(event):
@@ -300,7 +398,12 @@ class QueuedDelivery(Mapping):
 
 def install_send_tool_adapter(mark):
     """Route the Core built-in current-session tool through Jev's event queue."""
-    from astrbot.core.tools.message_tools import SendMessageToUserTool
+    try:
+        from astrbot.core.astr_agent_runtime.tools.message_tools import (
+            SendMessageToUserTool,
+        )
+    except ModuleNotFoundError:
+        from astrbot.core.tools.message_tools import SendMessageToUserTool
 
     original = SendMessageToUserTool.call
     if getattr(original, "_jev_send_tool", False):

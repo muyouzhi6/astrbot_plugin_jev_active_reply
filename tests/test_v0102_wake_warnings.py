@@ -59,7 +59,13 @@ def delivery_hooks(env, monkeypatch):
         monkeypatch.setitem(
             star_map,
             metadata.handler_module_path,
-            NS(name="jev-test", activated=True, reserved=False),
+            NS(
+                name="jev-test",
+                display_name="jev-test",
+                plugin_id=metadata.handler_module_path,
+                activated=True,
+                reserved=False,
+            ),
         )
     monkeypatch.setattr(star_handlers_registry, "_handlers", [])
     monkeypatch.setattr(star_handlers_registry, "star_handlers_map", {})
@@ -92,7 +98,15 @@ def delivery_hooks(env, monkeypatch):
 
         module = f"test_decorator_{priority}"
         monkeypatch.setitem(
-            star_map, module, NS(name=module, activated=True, reserved=False)
+            star_map,
+            module,
+            NS(
+                name=module,
+                display_name=module,
+                plugin_id=module,
+                activated=True,
+                reserved=False,
+            ),
         )
         star_handlers_registry.append(
             StarHandlerMetadata(
@@ -147,6 +161,7 @@ async def pipeline(
         astrbot_config=config,
         plugin_manager=NS(
             context=NS(
+                get_config=lambda **kw: config,
                 get_using_tts_provider=lambda *a: None,
                 get_using_tts_provider_async=AsyncMock(return_value=None),
             )

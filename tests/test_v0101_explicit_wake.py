@@ -269,6 +269,7 @@ async def test_native_tool_loop_continues_after_refused_silence(env):
     tools.tools = [
         NS(
             name="keep_silent",
+            active=True,
             handler=env.plugin.keep_silent,
             parameters={"properties": {}},
         )
@@ -280,7 +281,10 @@ async def test_native_tool_loop_continues_after_refused_silence(env):
     runner.stats = NS(end_time=0)
     runner._state = AgentState.RUNNING
     runner._pending_follow_ups = []
+    runner._steering_signal = asyncio.Event()
     runner._abort_signal = asyncio.Event()
+    runner._events = NS(active=False)
+    runner._tool_execution_started = False
     runner._track_tool_call_streak = lambda *a: 1
     runner._build_repeated_tool_call_guidance = lambda *a: ""
     runner.agent_hooks = NS(on_tool_start=AsyncMock(), on_tool_end=AsyncMock())

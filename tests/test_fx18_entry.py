@@ -10,7 +10,12 @@ import pytest
 from astrbot.api.message_components import Image, Plain
 from astrbot.core.pipeline.respond.stage import RespondStage
 from astrbot.core.pipeline.result_decorate.stage import ResultDecorateStage
-from astrbot.core.tools.message_tools import SendMessageToUserTool
+try:
+    from astrbot.core.astr_agent_runtime.tools.message_tools import (
+        SendMessageToUserTool,
+    )
+except ModuleNotFoundError:
+    from astrbot.core.tools.message_tools import SendMessageToUserTool
 from astrbot.core.star.star import star_map
 from astrbot.core.star.star_handler import (
     EventType,
@@ -120,7 +125,15 @@ async def test_stop_after_media_keeps_distinct_ready_body(env, monkeypatch, kind
 
     module = "fx18_preserve_result"
     monkeypatch.setitem(
-        star_map, module, NS(name=module, activated=True, reserved=False)
+        star_map,
+        module,
+        NS(
+            name=module,
+            display_name=module,
+            plugin_id=module,
+            activated=True,
+            reserved=False,
+        ),
     )
     star_handlers_registry.append(
         StarHandlerMetadata(
@@ -163,7 +176,14 @@ async def test_tool_image_and_core_body_survive_external_stop(env, kind):
     try:
         await asyncio.wait_for(entered.wait(), 4)
         result = await SendMessageToUserTool().call(
-            NS(context=NS(event=event, context=env.ctx)),
+            NS(
+                context=NS(
+                    event=event,
+                    context=env.ctx,
+                    _output_turn=None,
+                    send_to_user=True,
+                )
+            ),
             messages=[{"type": "plain", "text": "Tool introduction."}],
         )
         assert "Message sent" in result
@@ -189,6 +209,7 @@ async def test_segmented_reply_finishes_after_lease(env, monkeypatch):
         await decorate_init(stage, context)
         stage.enable_segmented_reply = True
         stage.only_llm_result = False
+        stage.content_cleanup_rule = ""
 
     async def respond(stage, context):
         await respond_init(stage, context)

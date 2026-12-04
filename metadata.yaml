@@ -1,9 +1,10 @@
 name: astrbot_plugin_jev_active_reply
 display_name: Jev主动回复插件
 desc: 自动读取人设和上下文，内置南北绿豆站 Jev 与 gemini-decision-1 双预设（填 Key 即用）并自动匹配判断阈值，可选点名和私聊接管、图文合并、自主沉默。
-version: 0.11.0
+version: 0.12.0
 author: 木有知
 repo: https://github.com/muyouzhi6/astrbot_plugin_jev_active_reply
 astrbot_version: ">=4.26.8,<5"
+category: ai_context
 support_platforms:
   - aiocqhttp

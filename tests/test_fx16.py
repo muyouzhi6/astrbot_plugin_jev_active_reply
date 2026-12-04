@@ -15,7 +15,12 @@ from astrbot.core.star.star_handler import (
     StarHandlerMetadata,
     star_handlers_registry,
 )
-from astrbot.core.tools.message_tools import SendMessageToUserTool
+try:
+    from astrbot.core.astr_agent_runtime.tools.message_tools import (
+        SendMessageToUserTool,
+    )
+except ModuleNotFoundError:
+    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
 from .. import silence
 from ..main import MARK
@@ -65,7 +70,14 @@ async def test_builtin_send_tool_joins_required_outbound(env, kind, answer, tool
         await env.plugin.on_request(event, request)
         assert "send_message_to_user" in request.func_tool.names()
         result = await request.func_tool.get_tool("send_message_to_user").call(
-            NS(context=NS(event=event, context=env.ctx)),
+            NS(
+                context=NS(
+                    event=event,
+                    context=env.ctx,
+                    _output_turn=None,
+                    send_to_user=True,
+                )
+            ),
             messages=[{"type": "plain", "text": tool_text}],
         )
         assert "Message sent" in result
@@ -95,7 +107,15 @@ async def test_stop_only_decorator_preserves_core_body(env, monkeypatch):
 
     module = "fx16_stop_only"
     monkeypatch.setitem(
-        star_map, module, NS(name=module, activated=True, reserved=False)
+        star_map,
+        module,
+        NS(
+            name=module,
+            display_name=module,
+            plugin_id=module,
+            activated=True,
+            reserved=False,
+        ),
     )
     star_handlers_registry.append(
         StarHandlerMetadata(
@@ -141,7 +161,14 @@ async def test_tool_scope_leaves_default_off_path_untouched(env):
     env.ctx.send_message = delivered
     tool = SendMessageToUserTool()
     result = await tool.call(
-        NS(context=NS(event=event, context=env.ctx)),
+        NS(
+            context=NS(
+                event=event,
+                context=env.ctx,
+                _output_turn=None,
+                send_to_user=True,
+            )
+        ),
         messages=[{"type": "plain", "text": "合成普通工具发送"}],
     )
     assert "Message sent" in result
@@ -173,7 +200,14 @@ async def test_tool_media_survives_stop_chain(env, monkeypatch):
         )
         await env.plugin.on_request(event, request)
         result = await request.func_tool.get_tool("send_message_to_user").call(
-            NS(context=NS(event=event, context=env.ctx)),
+            NS(
+                context=NS(
+                    event=event,
+                    context=env.ctx,
+                    _output_turn=None,
+                    send_to_user=True,
+                )
+            ),
             messages=[{"type": "image", "url": "https://example.invalid/one.png"}],
         )
         assert "Message sent" in result

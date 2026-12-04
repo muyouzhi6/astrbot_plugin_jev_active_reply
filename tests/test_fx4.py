@@ -241,6 +241,7 @@ async def test_real_scheduler(env, kind, mode, admin):
         astrbot_config=config,
         plugin_manager=NS(
             context=NS(
+                get_config=lambda **kw: config,
                 get_using_tts_provider=lambda *a: None,
                 get_using_tts_provider_async=AsyncMock(return_value=None),
             )

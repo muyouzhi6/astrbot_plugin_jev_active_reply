@@ -212,7 +212,13 @@ async def test_split_cancel_skips_core_after_sent_and_admits_followup(
     monkeypatch.setitem(
         star_map,
         module,
-        SimpleNamespace(name=module, activated=True, reserved=False),
+        SimpleNamespace(
+            name=module,
+            display_name=module,
+            plugin_id=module,
+            activated=True,
+            reserved=False,
+        ),
     )
     star_handlers_registry.append(
         StarHandlerMetadata(

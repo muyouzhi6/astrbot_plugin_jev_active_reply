@@ -9,7 +9,10 @@ import pytest
 from astrbot.api.message_components import Node, Plain
 from astrbot.core.pipeline.respond.stage import RespondStage
 from astrbot.core.pipeline.result_decorate.stage import ResultDecorateStage
-from astrbot.core.star.session_llm_manager import SessionServiceManager
+try:
+    from astrbot.core.star.session_llm_manager import SessionServiceManager
+except ModuleNotFoundError:
+    SessionServiceManager = None
 from astrbot.core.message.message_event_result import ResultContentType
 
 from .. import silence
@@ -117,11 +120,12 @@ async def test_regular_punctuation_components_survive(env):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("dual", [False, True])
 async def test_core_tts_preserves_all_segments(env, monkeypatch, tmp_path, dual):
-    monkeypatch.setattr(
-        SessionServiceManager,
-        "should_process_tts_request",
-        AsyncMock(return_value=True),
-    )
+    if SessionServiceManager is not None:
+        monkeypatch.setattr(
+            SessionServiceManager,
+            "should_process_tts_request",
+            AsyncMock(return_value=True),
+        )
     wake.configure(env)
     wake.judge_result(env, "reply")
     path = tmp_path / "synthetic.wav"

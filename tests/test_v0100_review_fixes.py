@@ -9,9 +9,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from astrbot.api.message_components import Image
-from astrbot.core.astr_agent_run_util import run_agent
-from astrbot.core import astr_main_agent
-from astrbot.core.astr_main_agent import MainAgentBuildConfig
+try:
+    from astrbot.core.astr_agent_runtime.runner import run_agent
+    from astrbot.core.astr_agent_runtime.main_agent import request as astr_main_agent
+    from astrbot.core.astr_agent_runtime.main_agent.config import MainAgentBuildConfig
+except ModuleNotFoundError:
+    from astrbot.core.astr_agent_run_util import run_agent
+    from astrbot.core import astr_main_agent
+    from astrbot.core.astr_main_agent import MainAgentBuildConfig
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.provider.entities import LLMResponse
 
@@ -76,24 +81,61 @@ async def test_native_tool_status_does_not_abort_or_count_as_delivery(
 
     async def steps():
         nonlocal finished
-        yield NS(type="tool_call", data={"chain": MessageChain().message("search")})
-        yield NS(
-            type="tool_call_result",
-            data={"chain": MessageChain().message("synthetic search result")},
-        )
+        try:
+            from astrbot.core.agent.events import (
+                MessageCompleted,
+                ToolFinished,
+                ToolStarted,
+            )
+            from astrbot.core.agent.output import PlainOutput
+            from astrbot.core.agent.runtime import TurnStatus
+        except ModuleNotFoundError:
+            MessageCompleted = None
+
+        if MessageCompleted is not None:
+            yield ToolStarted(
+                execution_id="exec-1",
+                call_id="call-1",
+                name="search",
+                arguments={},
+            )
+            yield ToolFinished(
+                execution_id="exec-1",
+                call_id="call-1",
+                status=TurnStatus.COMPLETED,
+                content=(PlainOutput(text="synthetic search result"),),
+            )
+        else:
+            yield NS(type="tool_call", data={"chain": MessageChain().message("search")})
+            yield NS(
+                type="tool_call_result",
+                data={"chain": MessageChain().message("synthetic search result")},
+            )
         assert not ev.is_stopped()
         assert not meta.get("committed")
         transport.assert_not_awaited()
         response = LLMResponse(role="assistant", completion_text="合成的检索回答")
         await env.plugin.on_response(ev, response)
         finished = True
-        yield NS(
-            type="llm_result",
-            data={"chain": MessageChain().message(response.completion_text)},
-        )
+        if MessageCompleted is not None:
+            yield MessageCompleted(
+                message_id="msg-1",
+                content=(PlainOutput(text=response.completion_text),),
+                status=TurnStatus.COMPLETED,
+            )
+        else:
+            yield NS(
+                type="llm_result",
+                data={"chain": MessageChain().message(response.completion_text)},
+            )
 
     runner = NS(
-        run_context=NS(context=NS(event=ev)),
+        run_context=NS(
+            context=NS(
+                event=ev,
+                context=NS(get_locale=AsyncMock(return_value="zh-CN")),
+            )
+        ),
         streaming=False,
         done=lambda: finished,
         request_stop=lambda: None,
@@ -471,7 +513,15 @@ async def test_provider_prefix_native_collector_keeps_images_and_restores_via_ho
     assert metadata.event_type == EventType.OnLLMRequestEvent
     assert metadata.extras_configs["priority"] == 1000000
     metadata.handler = env.plugin.restore_takeover_message
-    monkeypatch.setitem(star_map, metadata.handler_module_path, NS(name="jev-test"))
+    monkeypatch.setitem(
+        star_map,
+        metadata.handler_module_path,
+        NS(
+            name="jev-test",
+            display_name="jev-test",
+            plugin_id=metadata.handler_module_path,
+        ),
+    )
     monkeypatch.setattr(
         star_handlers_registry, "get_handlers_by_event_type", lambda *a, **k: [metadata]
     )

@@ -12,14 +12,20 @@ from . import test_integration as base
 from .test_v0100_takeover import incoming
 from ..main import MARK, JevActiveReply as Main
 from astrbot import __version__
-from astrbot.core import astr_agent_hooks
+try:
+    from astrbot.core.astr_agent_runtime import hooks as astr_agent_hooks
+except ModuleNotFoundError:
+    from astrbot.core import astr_agent_hooks
 from astrbot.core.star.star_handler import EventType
 from astrbot.core.pipeline.process_stage.stage import ProcessStage
 from astrbot.core.pipeline.process_stage.method.agent_request import (
     AgentRequestSubStage,
 )
 from astrbot.core.pipeline.process_stage.method.agent_sub_stages import third_party
-from astrbot.core.star.session_llm_manager import SessionServiceManager
+try:
+    from astrbot.core.star.session_llm_manager import SessionServiceManager
+except ModuleNotFoundError:
+    SessionServiceManager = None
 from astrbot.api.star import Context
 from astrbot.core.provider.entities import LLMResponse
 from astrbot.core.message.message_event_result import MessageChain
@@ -58,6 +64,7 @@ async def test_native_third_party_approved_wake_keeps_one_reply(
         )
     else:
         env.settings["agent_runner"] = {"runner_type": runner_type, "config": {}}
+        env.settings["agent"] = {"runtime": runner_type, "config": {}}
     resets = []
 
     class SyntheticRunner:
@@ -76,6 +83,8 @@ async def test_native_third_party_approved_wake_keeps_one_reply(
             )
 
         async def step_until_done(self, **kwargs):
+            if hasattr(self.hooks, "on_llm_response"):
+                await self.hooks.on_llm_response(self.run_context, self.response)
             await self.hooks.on_agent_done(self.run_context, self.response)
             yield NS(type="llm_result", data={"chain": self.response.result_chain})
 
@@ -88,24 +97,25 @@ async def test_native_third_party_approved_wake_keeps_one_reply(
     monkeypatch.setattr(third_party, "DifyAgentRunner", SyntheticRunner)
     monkeypatch.setattr(third_party, "CozeAgentRunner", SyntheticRunner)
     monkeypatch.setattr(third_party.Metric, "upload", AsyncMock())
-    monkeypatch.setattr(
-        SessionServiceManager,
-        "should_process_llm_request",
-        AsyncMock(return_value=True),
-    )
+    if SessionServiceManager is not None:
+        monkeypatch.setattr(
+            SessionServiceManager,
+            "should_process_llm_request",
+            AsyncMock(return_value=True),
+        )
     monkeypatch.setattr(
         third_party.ThirdPartyAgentSubStage,
         "_resolve_persona_custom_error_message",
         AsyncMock(return_value=None),
     )
 
-    async def native_hooks(event, event_type, request):
+    async def native_hooks(event, event_type, request, **_kwargs):
         await env.plugin.restore_takeover_message(event, request)
         await env.plugin.prepare_silence(event, request)
         await env.plugin.on_request(event, request)
         return event.is_stopped()
 
-    async def response_hooks(event, event_type, *args):
+    async def response_hooks(event, event_type, *args, **_kwargs):
         if event_type == EventType.OnLLMResponseEvent:
             await env.plugin.on_response(event, args[0])
         elif event_type == EventType.OnAgentDoneEvent:
@@ -116,7 +126,11 @@ async def test_native_third_party_approved_wake_keeps_one_reply(
     monkeypatch.setattr(third_party, "call_event_hook", native_hooks)
     native_context = Context.__new__(Context)
     native_context.__dict__.update(vars(env.ctx))
-    ctx = NS(astrbot_config=env.settings, plugin_manager=NS(context=native_context))
+    ctx = NS(
+        astrbot_config=env.settings,
+        plugin_manager=NS(context=native_context),
+        agent_runtimes={},
+    )
     agent = AgentRequestSubStage()
     await agent.initialize(ctx)
     assert isinstance(agent.agent_sub_stage, third_party.ThirdPartyAgentSubStage)
@@ -171,6 +185,15 @@ async def test_native_third_party_approved_wake_keeps_one_reply(
 @pytest.mark.parametrize(
     "settings, expected",
     [
+        ({"agent": {"runtime": "astrbot"}}, "local"),
+        ({"agent": {"runtime": "dify"}}, "dify"),
+        (
+            {
+                "agent": {"runtime": "astrbot"},
+                "agent_runner": {"runner_type": "dify"},
+            },
+            "local",
+        ),
         ({"agent_runner": {"runner_type": "dify"}}, "dify"),
         ({"provider_settings": {"agent_runner_type": "coze"}}, "coze"),
         (

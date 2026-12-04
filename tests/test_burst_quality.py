@@ -198,7 +198,15 @@ async def test_owned_local_image_survives_old_event_cleanup_after_merge(env, tmp
 async def test_native_request_collects_merged_text_and_two_images(
     env, tmp_path, monkeypatch
 ):
-    from astrbot.core import astr_main_agent
+    try:
+        from astrbot.core.astr_agent_runtime.main_agent import (
+            config as main_agent_config,
+            request as main_agent_request,
+        )
+    except ModuleNotFoundError:
+        from astrbot.core import astr_main_agent as main_agent_request
+
+        main_agent_config = main_agent_request
 
     env.cfg["burst_merge_enabled"] = True
     paths = [tmp_path / "one.png", tmp_path / "two.png"]
@@ -218,14 +226,14 @@ async def test_native_request_collects_merged_text_and_two_images(
     from types import SimpleNamespace as NS
 
     monkeypatch.setattr(
-        astr_main_agent,
+        main_agent_request,
         "_get_session_conv",
         AsyncMock(return_value=NS(cid=env.cid, history="[]")),
     )
     req, _ = await base.collect_request(
         two,
         env.ctx,
-        astr_main_agent.MainAgentBuildConfig(
+        main_agent_config.MainAgentBuildConfig(
             tool_call_timeout=30, provider_settings={}
         ),
     )
@@ -289,10 +297,19 @@ async def test_existing_native_reply_finishes_before_new_autonomous_admission(
 
     direct = base.event(mid="native")
     done = [False]
-    runner = NS(done=lambda: done[0], run_context=NS(context=NS(event=direct)))
-    monkeypatch.setitem(
-        follow_up._ACTIVE_AGENT_RUNNERS, direct.unified_msg_origin, runner
-    )
+    active_runners = getattr(follow_up, "_ACTIVE_AGENT_RUNNERS", None)
+    if active_runners is not None:
+        runner = NS(done=lambda: done[0], run_context=NS(context=NS(event=direct)))
+        monkeypatch.setitem(active_runners, direct.unified_msg_origin, runner)
+    else:
+        runtime = NS(
+            active_turn=lambda umo: (
+                NS(done=done[0], input=NS(event=direct))
+                if umo == direct.unified_msg_origin and not done[0]
+                else None
+            )
+        )
+        env.ctx.agent = NS(_runtimes={"astrbot": runtime})
     new = base.event(mid="later")
     task = asyncio.create_task(env.plugin.on_message(new))
     await asyncio.sleep(0.03)
@@ -312,12 +329,24 @@ async def test_native_reply_starting_during_judgment_prevents_double_ownership(
     from types import SimpleNamespace as NS
 
     direct = base.event(mid="native")
+    active_runners = getattr(follow_up, "_ACTIVE_AGENT_RUNNERS", None)
     runner = NS(done=lambda: False, run_context=NS(context=NS(event=direct)))
+    active = [False]
+    if active_runners is None:
+        runtime = NS(
+            active_turn=lambda umo: (
+                NS(done=False, input=NS(event=direct))
+                if active[0] and umo == direct.unified_msg_origin
+                else None
+            )
+        )
+        env.ctx.agent = NS(_runtimes={"astrbot": runtime})
 
     async def judge(*args):
-        monkeypatch.setitem(
-            follow_up._ACTIVE_AGENT_RUNNERS, direct.unified_msg_origin, runner
-        )
+        if active_runners is not None:
+            monkeypatch.setitem(active_runners, direct.unified_msg_origin, runner)
+        else:
+            active[0] = True
         return env.response
 
     env.plugin.client.evaluate = AsyncMock(side_effect=judge)

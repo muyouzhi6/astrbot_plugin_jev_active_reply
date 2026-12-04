@@ -34,7 +34,36 @@ def event(mid="1", text="这个我也遇到了", sender="human", group="group", 
 
 
 async def collect_request(event, context, config):
-    """Exercise the native collector on both supported Core versions."""
+    """Exercise the native collector across supported Core versions."""
+    try:
+        from astrbot.core.astr_agent_runtime.main_agent import request as main_request
+    except ModuleNotFoundError:
+        main_request = None
+    if main_request is not None and hasattr(main_request, "collect_initial_request"):
+        req, quote_ref = await main_request.collect_initial_request(
+            event, context, config
+        )
+        if req is not None:
+            if req.conversation is None:
+                conv_mgr = getattr(context, "conversation_manager", None)
+                if conv_mgr is not None:
+                    cid = await conv_mgr.get_curr_conversation_id(
+                        event.unified_msg_origin
+                    )
+                    if cid:
+                        conv = await conv_mgr.get_conversation(
+                            event.unified_msg_origin, cid
+                        )
+                        if conv is not None:
+                            req.conversation = conv
+                            if getattr(conv, "history", None):
+                                try:
+                                    req.contexts = json.loads(conv.history)
+                                except Exception:
+                                    req.contexts = []
+            event.set_extra("provider_request", req)
+        return req, quote_ref
+
     from astrbot.core import astr_main_agent
 
     if hasattr(astr_main_agent, "collect_initial_request"):
@@ -395,9 +424,12 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.client.evaluate.assert_awaited_once()
 
     async def test_native_collector_keeps_image_and_conversation(self):
-        from astrbot.core.astr_main_agent import (
-            MainAgentBuildConfig,
-        )
+        try:
+            from astrbot.core.astr_agent_runtime.main_agent.config import (
+                MainAgentBuildConfig,
+            )
+        except ModuleNotFoundError:
+            from astrbot.core.astr_main_agent import MainAgentBuildConfig
 
         image = Image.fromURL("https://example.invalid/image.png")
         ev = await self.admit(event(parts=[Plain("看这个"), image]))

@@ -35,7 +35,11 @@ async def test_consumed_result_finishes_with_delivery(
             raise RuntimeError("synthetic decorator failure")
 
     name = "fx9_consumer"
-    monkeypatch.setitem(star_map, name, NS(name=name, activated=True, reserved=False))
+    monkeypatch.setitem(
+        star_map,
+        name,
+        NS(name=name, display_name=name, plugin_id=name, activated=True, reserved=False),
+    )
     star_handlers_registry.append(
         StarHandlerMetadata(
             EventType.OnDecoratingResultEvent,

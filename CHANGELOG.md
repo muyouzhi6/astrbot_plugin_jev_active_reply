@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.12.0 · 2026-12-04
+
+- 适配 AstrBot v4.30.x 新 Agent 运行时架构：
+  - 兼容 `SendMessageToUserTool` 迁移至 `astrbot.core.astr_agent_runtime.tools.message_tools`。
+  - 兼容 `InternalAgentSubStage` 移除 `_send_llm_error_message`，改为在 `InternalAgentSubStage.process` 与 `present_turn` 路径按事件作用域静默拦截技术错误并清理待发状态。
+  - 兼容 `follow_up._ACTIVE_AGENT_RUNNERS` 移除，改为通过 `AgentRuntime.active_turn()` 与 `NativeAgentSession` 识别进行中的原生回复并释放自主沉默期间捕获的 follow-up 票据与回执。
+  - 适配 `PersonaManager.resolve_selected_persona(umo=..., platform_name=...)` 三元组接口，同时保留旧版四元组签名兼容。
+  - 适配 `agent.runtime`（`astrbot` / 第三方运行时）配置结构，并在 `_in_scope` 放行 `AgentWakeupEvent`（定时任务与后台子代理唤醒），避免误拦截。
+  - 在 `metadata.yaml` 中声明插件分类 `category: ai_context`。
+
 ## 0.11.0 · 2026-11-18
 
 - 内置 `nanbei`（南北绿豆站 Jev）与 `nanbei_gemini`（南北绿豆站 `gemini-decision-1`）双预设，两个预设均只展示 API Key 输入框，填 Key 即可直接使用；旧版填写过 `hajimi.165201.xyz` 的 `gemini_decision` 配置自动同步至新预设。

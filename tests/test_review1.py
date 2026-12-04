@@ -110,18 +110,26 @@ async def test_same_user_requested_image_attaches_to_text(env, tmp_path, monkeyp
     merged = bool(second.get_extra("_jev_merged_message_ids"))
     assert merged, "Requested screenshot sent separately does not join pending text"
     assert first.get_extra(MARK)["rejected"]
-    from astrbot.core import astr_main_agent
+    try:
+        from astrbot.core.astr_agent_runtime.main_agent import (
+            config as main_agent_config,
+            request as main_agent_request,
+        )
+    except ModuleNotFoundError:
+        from astrbot.core import astr_main_agent as main_agent_request
+
+        main_agent_config = main_agent_request
     from types import SimpleNamespace
 
     monkeypatch.setattr(
-        astr_main_agent,
+        main_agent_request,
         "_get_session_conv",
         AsyncMock(return_value=SimpleNamespace(cid=env.cid, history="[]")),
     )
     request, _ = await base.collect_request(
         second,
         env.ctx,
-        astr_main_agent.MainAgentBuildConfig(
+        main_agent_config.MainAgentBuildConfig(
             tool_call_timeout=30, provider_settings={}
         ),
     )

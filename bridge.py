@@ -4,11 +4,116 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import time
+import weakref
 from collections import Counter
 
 from .policy import pack_state
+
+_REGISTERED_CONTEXTS: "weakref.WeakSet[object]" = weakref.WeakSet()
+_FALLBACK_CONTEXTS: list[object] = []
+_REGISTERED_RUNTIME_MAPS: list[dict] = []
+
+
+def register_context(context):
+    if context is None:
+        return
+    try:
+        _REGISTERED_CONTEXTS.add(context)
+    except TypeError:
+        if all(existing is not context for existing in _FALLBACK_CONTEXTS):
+            _FALLBACK_CONTEXTS.append(context)
+            if len(_FALLBACK_CONTEXTS) > 32:
+                _FALLBACK_CONTEXTS.pop(0)
+
+
+def unregister_context(context):
+    if context is None:
+        return
+    try:
+        _REGISTERED_CONTEXTS.discard(context)
+    except TypeError:
+        pass
+    _FALLBACK_CONTEXTS[:] = [
+        existing for existing in _FALLBACK_CONTEXTS if existing is not context
+    ]
+
+
+def register_runtimes(runtimes):
+    if isinstance(runtimes, dict) and all(
+        existing is not runtimes for existing in _REGISTERED_RUNTIME_MAPS
+    ):
+        _REGISTERED_RUNTIME_MAPS.append(runtimes)
+
+
+def _iter_agent_runtimes(event=None, context=None):
+    seen = set()
+
+    def emit(mapping):
+        if not isinstance(mapping, dict):
+            return
+        for runtime in list(mapping.values()):
+            if runtime is None or id(runtime) in seen:
+                continue
+            seen.add(id(runtime))
+            yield runtime
+
+    for ctx in (
+        context,
+        getattr(event, "context_obj", None),
+        *list(_REGISTERED_CONTEXTS),
+        *list(_FALLBACK_CONTEXTS),
+    ):
+        if ctx is None:
+            continue
+        agent = getattr(ctx, "agent", None)
+        yield from emit(getattr(agent, "_runtimes", None))
+        yield from emit(getattr(ctx, "agent_runtimes", None))
+    for mapping in list(_REGISTERED_RUNTIME_MAPS):
+        yield from emit(mapping)
+
+
+def active_native_turn(event, context=None):
+    umo = getattr(event, "unified_msg_origin", None)
+    if not umo:
+        return None
+    for runtime in _iter_agent_runtimes(event=event, context=context):
+        getter = getattr(runtime, "active_turn", None)
+        if not callable(getter):
+            continue
+        try:
+            turn = getter(umo)
+        except Exception:
+            continue
+        if turn is not None and not getattr(turn, "done", False):
+            return turn
+    return None
+
+
+def runner_type(settings):
+    """Agent runner type across AstrBot config shapes (4.30, 4.28, and 4.26)."""
+    settings = settings or {}
+    agent = settings.get("agent")
+    runner = agent.get("runtime") if isinstance(agent, dict) else None
+    if runner in (None, ""):
+        agent_runner = settings.get("agent_runner")
+        runner = (
+            agent_runner.get("runner_type")
+            if isinstance(agent_runner, dict)
+            else None
+        )
+    if runner in (None, ""):
+        provider_settings = settings.get("provider_settings")
+        runner = (
+            provider_settings.get("agent_runner_type")
+            if isinstance(provider_settings, dict)
+            else None
+        )
+    if runner in (None, "", "astrbot", "local", "internal"):
+        return "local"
+    return runner
 
 
 def instance(context, event, name):
@@ -68,9 +173,23 @@ def conflicts(context, event):
 
 def native_busy(event):
     """Do not feed a separately admitted turn into Core's active follow-up."""
+    turn = active_native_turn(event)
+    if turn is not None:
+        owner = getattr(getattr(turn, "input", None), "event", None)
+        if (
+            owner is not None
+            and owner is not event
+            and not owner.get_extra("agent_stop_requested")
+            and not owner.is_stopped()
+        ):
+            return True
+
     from astrbot.core.pipeline.process_stage import follow_up
 
-    runner = follow_up._ACTIVE_AGENT_RUNNERS.get(event.unified_msg_origin)
+    active_runners = getattr(follow_up, "_ACTIVE_AGENT_RUNNERS", None)
+    if not active_runners:
+        return False
+    runner = active_runners.get(event.unified_msg_origin)
     if runner is None or runner.done():
         return False
     owner = getattr(
@@ -125,15 +244,33 @@ async def conversation(context, event):
     return str(cid or ""), conv
 
 
+async def _resolve_persona(context, event, conv, cfg):
+    resolver = context.persona_manager.resolve_selected_persona
+    try:
+        params = inspect.signature(resolver).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "conversation_persona_id" in params:
+        resolved = await resolver(
+            umo=event.unified_msg_origin,
+            conversation_persona_id=getattr(conv, "persona_id", None),
+            platform_name=event.get_platform_name(),
+            provider_settings=cfg.get("provider_settings", {}),
+        )
+    else:
+        resolved = await resolver(
+            umo=event.unified_msg_origin,
+            platform_name=event.get_platform_name(),
+        )
+    if isinstance(resolved, tuple) and len(resolved) >= 2:
+        return resolved[1]
+    return None
+
+
 async def build_snapshot(context, event, room, target, config):
     cid, conv = await conversation(context, event)
     cfg = context.get_config(umo=event.unified_msg_origin)
-    _, persona, _, _ = await context.persona_manager.resolve_selected_persona(
-        umo=event.unified_msg_origin,
-        conversation_persona_id=getattr(conv, "persona_id", None),
-        platform_name=event.get_platform_name(),
-        provider_settings=cfg.get("provider_settings", {}),
-    )
+    persona = await _resolve_persona(context, event, conv, cfg)
     persona_text = str(
         config.get("persona_override") or (persona or {}).get("prompt") or ""
     )

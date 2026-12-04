@@ -582,7 +582,7 @@ class JevClient:
         async with self.session.post(
             endpoint,
             json=payload,
-            headers={**auth, "User-Agent": "JevActiveReply/0.11.0"},
+            headers={**auth, "User-Agent": "JevActiveReply/0.12.0"},
             timeout=aiohttp.ClientTimeout(total=request_timeout),
             allow_redirects=False,
         ) as response:

@@ -6,7 +6,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 from astrbot.api.message_components import At, Plain, Record
-from astrbot.core.astr_agent_hooks import MainAgentHooks
+try:
+    from astrbot.core.astr_agent_runtime.hooks import MainAgentHooks
+except ModuleNotFoundError:
+    from astrbot.core.astr_agent_hooks import MainAgentHooks
 from astrbot.core.star.star import star_map
 from astrbot.core.star.star_handler import (
     EventType,
@@ -47,7 +50,11 @@ async def test_pending_plain_stop_before_response(env, kind):
 
 
 def register(monkeypatch, name, handler, priority):
-    monkeypatch.setitem(star_map, name, NS(name=name, activated=True, reserved=False))
+    monkeypatch.setitem(
+        star_map,
+        name,
+        NS(name=name, display_name=name, plugin_id=name, activated=True, reserved=False),
+    )
     star_handlers_registry.append(
         StarHandlerMetadata(
             EventType.OnLLMResponseEvent,
@@ -94,7 +101,9 @@ async def test_real_response_stop_hooks(env, monkeypatch, kind, output, priority
     register(monkeypatch, "synthetic_growth_memory", stop, priority - 2)
 
     async def real_hooks(ev, response):
-        await MainAgentHooks().on_agent_done(NS(context=NS(event=ev)), response)
+        hooks = MainAgentHooks()
+        trigger = getattr(hooks, "on_llm_response", hooks.on_agent_done)
+        await trigger(NS(context=NS(event=ev)), response)
 
     monkeypatch.setattr(env.plugin, "on_response", real_hooks)
     await pipeline(env, event, adapter=True)
@@ -120,7 +129,9 @@ async def test_real_reasoning_cache(env, monkeypatch):
     register(monkeypatch, "jev_response", env.plugin.on_response, 80)
 
     async def real_hooks(ev, response):
-        await MainAgentHooks().on_agent_done(NS(context=NS(event=ev)), response)
+        hooks = MainAgentHooks()
+        trigger = getattr(hooks, "on_llm_response", hooks.on_agent_done)
+        await trigger(NS(context=NS(event=ev)), response)
         assert "[PASS]" not in ev.get_extra("_llm_reasoning_content", "")
         assert "[不回复]" not in ev.get_extra("_llm_reasoning_content", "")
 

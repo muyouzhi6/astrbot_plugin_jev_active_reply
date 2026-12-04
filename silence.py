@@ -351,11 +351,55 @@ def clear_output(event, response=None):
     event.stop_event()
 
 
+def _release_runner_follow_ups(runner, steering=None):
+    pending = getattr(runner, "_pending_follow_ups", ()) if runner is not None else ()
+    count = len(pending)
+    if pending:
+        resolver = getattr(runner, "_resolve_unconsumed_follow_ups", None)
+        if not callable(resolver):
+            raise RuntimeError("unsupported_follow_up_contract")
+        resolver()
+    receipt_count = 0
+    if steering:
+        remaining = []
+        for entry in list(steering):
+            ticket, receipt = entry
+            done = getattr(receipt, "done", None)
+            resolve = getattr(receipt, "resolve", None)
+            if (
+                callable(done)
+                and callable(resolve)
+                and not done()
+                and not getattr(ticket, "consumed", False)
+            ):
+                resolve(False)
+                receipt_count += 1
+            else:
+                remaining.append(entry)
+        if isinstance(steering, list):
+            steering[:] = remaining
+    return max(count, receipt_count)
+
+
 def release_follow_ups(event):
     # Private compatibility adapter is constrained to the exact event, not just UMO.
+    from . import bridge
+
+    turn = bridge.active_native_turn(event)
+    if turn is not None:
+        owner = getattr(getattr(turn, "input", None), "event", None)
+        if owner is event:
+            session = getattr(turn, "session", None)
+            runner = getattr(session, "_runner", None)
+            steering = getattr(session, "_steering", None)
+            return _release_runner_follow_ups(runner, steering)
+
     from astrbot.core.pipeline.process_stage import follow_up
 
-    runner = follow_up._ACTIVE_AGENT_RUNNERS.get(event.unified_msg_origin)
+    active_runners = getattr(follow_up, "_ACTIVE_AGENT_RUNNERS", None)
+    if not active_runners:
+        return 0
+    runner = active_runners.get(event.unified_msg_origin)
     if runner is None:
         return 0
     owner = getattr(
@@ -363,15 +407,7 @@ def release_follow_ups(event):
     )
     if owner is not event:
         return 0
-    pending = getattr(runner, "_pending_follow_ups", ())
-    if not pending:
-        return 0
-    resolver = getattr(runner, "_resolve_unconsumed_follow_ups", None)
-    if not callable(resolver):
-        raise RuntimeError("unsupported_follow_up_contract")
-    count = len(pending)
-    resolver()
-    return count
+    return _release_runner_follow_ups(runner)
 
 
 class IgnoredBackground:

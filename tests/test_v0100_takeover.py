@@ -322,9 +322,12 @@ async def test_real_core_waking_and_handler_stages_preserve_parameterless_comman
         StarRequestSubStage,
     )
     from astrbot.core.star.filter.command import CommandFilter
-    from astrbot.core.star.star_handler import star_handlers_registry
+    from astrbot.core.star.star_handler import EventType, star_handlers_registry
     from astrbot.core.star.star import star_map
-    from astrbot.core.star.session_plugin_manager import SessionPluginManager
+    try:
+        from astrbot.core.star.session_plugin_manager import SessionPluginManager
+    except ModuleNotFoundError:
+        SessionPluginManager = None
     from ..main import JevActiveReply
 
     env.cfg.update(
@@ -332,7 +335,12 @@ async def test_real_core_waking_and_handler_stages_preserve_parameterless_comman
         enable_private_chat=True,
         block_prefixed_commands=True,
     )
+    from astrbot.core.config.default import DEFAULT_CONFIG
+
     env.settings.update(wake_prefix=["/"], admins_id=[], platform_settings={})
+    ps = dict(DEFAULT_CONFIG["provider_settings"])
+    ps.update(env.settings.get("provider_settings") or {})
+    env.settings["provider_settings"] = ps
     handlers = []
     for name in ["capture_ignored", "on_input", "on_message"]:
         func = getattr(JevActiveReply, name)
@@ -343,7 +351,16 @@ async def test_real_core_waking_and_handler_stages_preserve_parameterless_comman
         )
         md.handler = getattr(env.plugin, name)
         handlers.append(md)
-        monkeypatch.setitem(star_map, md.handler_module_path, NS(name="jev-test"))
+        monkeypatch.setitem(
+            star_map,
+            md.handler_module_path,
+            NS(
+                name="jev-test",
+                display_name="jev-test",
+                plugin_id=md.handler_module_path,
+                reserved=False,
+            ),
+        )
     called = []
 
     async def command(event):
@@ -354,6 +371,7 @@ async def test_real_core_waking_and_handler_stages_preserve_parameterless_comman
     command_filter.handler_params = {}
     handlers.append(
         NS(
+            event_type=EventType.AdapterMessageEvent,
             handler=command,
             handler_name="help",
             handler_full_name=module + "_help",
@@ -363,21 +381,36 @@ async def test_real_core_waking_and_handler_stages_preserve_parameterless_comman
         )
     )
     # The command deliberately runs after Jev; exemption cannot rely on priority.
-    monkeypatch.setitem(star_map, module, NS(name="command-test"))
+    monkeypatch.setitem(
+        star_map,
+        module,
+        NS(
+            name="command-test",
+            display_name="command-test",
+            plugin_id=module,
+            reserved=False,
+        ),
+    )
     monkeypatch.setattr(
         star_handlers_registry, "get_handlers_by_event_type", lambda *a, **k: handlers
     )
-    monkeypatch.setattr(
-        SessionPluginManager,
-        "filter_handlers_by_session",
-        AsyncMock(side_effect=lambda ev, hs: hs),
-    )
+    if SessionPluginManager is not None:
+        monkeypatch.setattr(
+            SessionPluginManager,
+            "filter_handlers_by_session",
+            AsyncMock(side_effect=lambda ev, hs: hs),
+        )
     ev = incoming(kind, text="/帮助")
     ev.message_obj.message = [Plain("/帮助")]
     ev.message_str = "/帮助"
     waking = WakingCheckStage()
     await waking.initialize(
-        NS(astrbot_config=env.settings, db_helper=AsyncMock(), astrbot_config_id="test")
+        NS(
+            astrbot_config=env.settings,
+            db_helper=AsyncMock(),
+            astrbot_config_id="test",
+            plugin_manager=NS(context=NS(get_config=lambda **kw: env.settings)),
+        )
     )
     await waking.process(ev)
     assert ev.get_extra("handlers_parsed_params") == {module + "_help": {}}
@@ -385,6 +418,9 @@ async def test_real_core_waking_and_handler_stages_preserve_parameterless_comman
     stage = ProcessStage()
     stage.ctx = NS(astrbot_config=env.settings)
     stage.star_request_sub_stage = StarRequestSubStage()
+    await stage.star_request_sub_stage.initialize(
+        NS(astrbot_config=env.settings, plugin_manager=NS(context=env.ctx))
+    )
     native_calls = []
 
     async def agent(event):

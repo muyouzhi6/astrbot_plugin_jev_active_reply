@@ -45,6 +45,10 @@ async def run_scheduler(env, event, monkeypatch, text="Ready model answer."):
         astrbot_config=config,
         plugin_manager=NS(
             context=NS(
+                get_config=lambda **kw: config,
+                astrbot_config_mgr=NS(
+                    _create_message_config=lambda umo: (config, frozenset())
+                ),
                 get_using_tts_provider=lambda *args: None,
                 get_using_tts_provider_async=AsyncMock(return_value=None),
             )
@@ -54,7 +58,15 @@ async def run_scheduler(env, event, monkeypatch, text="Ready model answer."):
     for name in ("capture_ignored", "on_input", "on_message"):
         module = "rv18_ingress"
         monkeypatch.setitem(
-            star_map, module, NS(name=module, activated=True, reserved=False)
+            star_map,
+            module,
+            NS(
+                name=module,
+                display_name=module,
+                plugin_id=module,
+                activated=True,
+                reserved=False,
+            ),
         )
         handlers.append(
             StarHandlerMetadata(
@@ -120,7 +132,9 @@ async def test_scheduler_completion_precedes_temp_cleanup(
 
     module = "rv18_real_decorator"
     monkeypatch.setitem(
-        star_map, module, NS(name=module, activated=True, reserved=False)
+        star_map,
+        module,
+        NS(name=module, plugin_id=module, activated=True, reserved=False),
     )
     star_handlers_registry.append(
         StarHandlerMetadata(

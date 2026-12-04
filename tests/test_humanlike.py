@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -234,9 +235,17 @@ async def test_internal_failure_is_silent_and_info_logged(env, monkeypatch, fail
     if failure == "generation":
         await env.plugin.on_input(event)
         await env.plugin.on_message(event)
-        await InternalAgentSubStage._send_llm_error_message(
-            object(), event, "private error"
-        )
+        if hasattr(InternalAgentSubStage, "_send_llm_error_message"):
+            await InternalAgentSubStage._send_llm_error_message(
+                object(), event, "private error"
+            )
+        else:
+            stage = InternalAgentSubStage()
+            stage.ctx = NS(
+                astrbot_config={"agent": {"runtime": "missing"}}, agent_runtimes={}
+            )
+            async for _ in stage.process(event, ""):
+                pass
         await env.plugin._complete_output(event)
     else:
         await pipeline(env, event, adapter=True)

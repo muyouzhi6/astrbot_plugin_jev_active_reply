@@ -211,9 +211,15 @@ async def test_core_technical_error_is_suppressed(env):
     original_send = AsyncMock()
     ev.send = original_send
     await env.admit(ev)
-    await InternalAgentSubStage._send_llm_error_message(
-        object(), ev, "technical failure"
-    )
+    if hasattr(InternalAgentSubStage, "_send_llm_error_message"):
+        await InternalAgentSubStage._send_llm_error_message(
+            object(), ev, "technical failure"
+        )
+    else:
+        stage = InternalAgentSubStage()
+        stage.ctx = NS(astrbot_config={"agent": {"runtime": "missing"}}, agent_runtimes={})
+        async for _ in stage.process(ev, ""):
+            pass
     original_send.assert_not_awaited()
     assert not env.plugin.rooms.get(ev.unified_msg_origin).pending
 
