@@ -1,15 +1,10 @@
 {
-  "takeover_wake_messages": {
+  "enabled": {
     "type": "bool",
-    "default": false,
-    "description": "Jev 接管 @、昵称与前缀呼叫",
-    "hint": "开启后直接回复 @、昵称与前缀呼叫，连续补充参与合并；已注册的命令继续交给 AstrBot。"
-  },
-  "enable_private_chat": {
-    "type": "bool",
-    "default": false,
-    "description": "私聊启用 Jev",
-    "hint": "开启后私聊直接回复，不受群工作范围影响；沿用忽略名单与消息合并设置。"
+    "default": true,
+    "description": "启用主动回复",
+    "invisible": false,
+    "hint": "总开关。开启后按下方范围生效；关闭后完全停用本插件，所有消息交回 AstrBot 原生处理。"
   },
   "relay_mode": {
     "type": "string",
@@ -28,148 +23,8 @@
       "自定义 Jev 格式中转",
       "自定义 Gemini Decision"
     ],
-    "description": "判断服务",
-    "hint": "两个南北绿豆站预设填入对应分组 Key 即可使用；切换服务时自动匹配阈值与超时。开启渠道互备时，其余已配置的服务作为备用。"
-  },
-  "nanbei_gemini": {
-    "type": "object",
-    "description": "南北绿豆站 gemini-decision-1",
-    "condition": {
-      "relay_mode": "nanbei_gemini"
-    },
-    "items": {
-      "keys": {
-        "type": "list",
-        "default": [],
-        "description": "API Key",
-        "hint": "填写南北绿豆站开通 gemini-decision-1 权限的 Key；支持多枚轮换。",
-        "invisible": false
-      },
-      "endpoint": {
-        "type": "string",
-        "default": "https://hajimi.165201.xyz/v1beta/decisions",
-        "description": "南北绿豆站 Decisions 接口",
-        "invisible": true
-      },
-      "model": {
-        "type": "string",
-        "default": "gemini-decision-1",
-        "description": "本站判断模型名称",
-        "invisible": true
-      },
-      "concurrency": {
-        "type": "int",
-        "default": 8,
-        "description": "判断请求并发上限",
-        "invisible": true
-      },
-      "daily_request_limit": {
-        "type": "int",
-        "default": 0,
-        "description": "兼容旧配置（默认不限制）",
-        "invisible": true
-      }
-    },
-    "invisible": false
-  },
-  "gemini_decision": {
-    "type": "object",
-    "description": "自定义 Gemini Decision",
-    "condition": {"relay_mode": "gemini_decision"},
-    "items": {
-      "endpoint": {
-        "type": "string",
-        "default": "",
-        "description": "Decisions API 地址",
-        "hint": "填写支持 /v1beta/decisions 的 HTTPS 服务地址。"
-      },
-      "keys": {
-        "type": "list",
-        "default": [],
-        "description": "API Key",
-        "hint": "填写该 Decisions 服务的 Key，支持多枚轮换。"
-      },
-      "model": {
-        "type": "string",
-        "default": "gemini-decision-1",
-        "description": "模型名称"
-      },
-      "concurrency": {
-        "type": "int",
-        "default": 8,
-        "description": "判断请求并发上限",
-        "invisible": true
-      }
-    }
-  },
-  "relay": {
-    "type": "object",
-    "description": "自定义 Jev 格式中转",
-    "condition": {
-      "relay_mode": "custom"
-    },
-    "items": {
-      "base_url": {
-        "type": "string",
-        "default": "",
-        "description": "HTTPS Base URL",
-        "hint": "可填站点地址、带 /v1 的地址或完整 /v1/systemone 地址。"
-      },
-      "api_key": {
-        "type": "string",
-        "default": "",
-        "secret": true,
-        "description": "API Key"
-      },
-      "model": {
-        "type": "string",
-        "default": "jev-latest",
-        "description": "模型"
-      },
-      "concurrency": {
-        "type": "int",
-        "default": 4,
-        "description": "中转并发上限"
-      }
-    }
-  },
-  "enabled": {
-    "type": "bool",
-    "default": true,
-    "description": "启用主动回复",
-    "invisible": false
-  },
-  "enabled_sessions": {
-    "type": "list",
-    "default": [],
-    "description": "旧版启用会话",
-    "hint": "升级时迁移至插件工作群列表；请使用群工作范围设置。",
-    "invisible": true
-  },
-  "group_scope_mode": {
-    "type": "string",
-    "default": "whitelist",
-    "options": ["whitelist", "blacklist"],
-    "description": "插件启用范围模式",
-    "hint": "决定插件在哪些群工作。whitelist：只在 scope_groups 中的群启用；blacklist：除这些群外都启用。私聊由私聊开关控制；直接回复白名单不改变工作范围。"
-  },
-  "scope_groups": {
-    "type": "list",
-    "default": ["215532038", "1108263703", "741379052"],
-    "description": "插件工作群列表",
-    "hint": "填写群号，配合 group_scope_mode 决定插件在哪些群工作。与直接回复白名单不同，本项不决定是否跳过判断。"
-  },
-  "whitelist_users": {
-    "type": "list",
-    "default": [],
-    "description": "直接回复用户白名单",
-    "hint": "填写 QQ 号。在插件工作范围内，这些人的消息不经判断直接回；忽略名单等显式屏蔽仍生效。本项不增加工作群。"
-  },
-  "whitelist_groups": {
-    "type": "list",
-    "default": [],
-    "description": "直接回复群白名单",
-    "hint": "填写群号。在插件工作范围内，这些群的消息不经判断直接回；忽略名单等显式屏蔽仍生效。插件在哪些群工作由 group_scope_mode 和 scope_groups 决定。"
+    "description": "插话判断服务",
+    "hint": "选择用于判断“要不要接话”的模型服务，并在下方填入对应 API Key；切换预设会自动匹配推荐阈值与超时。"
   },
   "nanbei": {
     "type": "object",
@@ -179,7 +34,7 @@
         "type": "list",
         "default": [],
         "description": "API Key",
-        "hint": "填写南北绿豆站 Jev 分组的 Key；支持多枚轮换。",
+        "hint": "填写南北绿豆站 Jev 分组的 Key，支持填多个轮换。",
         "invisible": false
       },
       "quota_group_ids": {
@@ -231,6 +86,47 @@
       "relay_mode": "nanbei"
     }
   },
+  "nanbei_gemini": {
+    "type": "object",
+    "description": "南北绿豆站 gemini-decision-1",
+    "condition": {
+      "relay_mode": "nanbei_gemini"
+    },
+    "items": {
+      "keys": {
+        "type": "list",
+        "default": [],
+        "description": "API Key",
+        "hint": "填写南北绿豆站开通 gemini-decision-1 权限的 Key，支持填多个轮换。",
+        "invisible": false
+      },
+      "endpoint": {
+        "type": "string",
+        "default": "https://hajimi.165201.xyz/v1beta/decisions",
+        "description": "南北绿豆站 Decisions 接口",
+        "invisible": true
+      },
+      "model": {
+        "type": "string",
+        "default": "gemini-decision-1",
+        "description": "本站判断模型名称",
+        "invisible": true
+      },
+      "concurrency": {
+        "type": "int",
+        "default": 8,
+        "description": "判断请求并发上限",
+        "invisible": true
+      },
+      "daily_request_limit": {
+        "type": "int",
+        "default": 0,
+        "description": "兼容旧配置（默认不限制）",
+        "invisible": true
+      }
+    },
+    "invisible": false
+  },
   "typesafe": {
     "type": "object",
     "description": "Jev 官方",
@@ -239,7 +135,7 @@
         "type": "list",
         "default": [],
         "description": "API Key",
-        "hint": "填写官方 apikey_ Key；支持多枚。",
+        "hint": "填写官方 apikey_ 开头的 Key，支持填多个轮换。",
         "invisible": false
       },
       "quota_group_ids": {
@@ -291,6 +187,124 @@
       "relay_mode": "typesafe"
     }
   },
+  "relay": {
+    "type": "object",
+    "description": "自定义 Jev 格式中转",
+    "condition": {
+      "relay_mode": "custom"
+    },
+    "items": {
+      "base_url": {
+        "type": "string",
+        "default": "",
+        "description": "接口地址（HTTPS）",
+        "hint": "可填站点根地址、带 /v1 的地址或完整的 /v1/systemone 地址。"
+      },
+      "api_key": {
+        "type": "string",
+        "default": "",
+        "secret": true,
+        "description": "API Key"
+      },
+      "model": {
+        "type": "string",
+        "default": "jev-latest",
+        "description": "模型名称"
+      },
+      "concurrency": {
+        "type": "int",
+        "default": 4,
+        "description": "并发上限"
+      }
+    }
+  },
+  "gemini_decision": {
+    "type": "object",
+    "description": "自定义 Gemini Decision",
+    "condition": {
+      "relay_mode": "gemini_decision"
+    },
+    "items": {
+      "endpoint": {
+        "type": "string",
+        "default": "",
+        "description": "接口地址（HTTPS）",
+        "hint": "填写支持 /v1beta/decisions 的 HTTPS 服务地址。"
+      },
+      "keys": {
+        "type": "list",
+        "default": [],
+        "description": "API Key",
+        "hint": "填写该服务的 API Key，支持填多个轮换。"
+      },
+      "model": {
+        "type": "string",
+        "default": "gemini-decision-1",
+        "description": "模型名称"
+      },
+      "concurrency": {
+        "type": "int",
+        "default": 8,
+        "description": "判断请求并发上限",
+        "invisible": true
+      }
+    }
+  },
+  "group_scope_mode": {
+    "type": "string",
+    "default": "whitelist",
+    "options": [
+      "whitelist",
+      "blacklist"
+    ],
+    "description": "群聊生效模式",
+    "hint": "决定插件在哪些群里工作。白名单：仅对下方名单中的群生效；黑名单：除名单外的所有群生效。私聊不受此项影响。",
+    "labels": [
+      "白名单（仅下方群生效）",
+      "黑名单（排除下方群）"
+    ]
+  },
+  "scope_groups": {
+    "type": "list",
+    "default": [
+      "215532038",
+      "1108263703",
+      "741379052"
+    ],
+    "description": "群聊名单",
+    "hint": "填写群号，配合上方「群聊生效模式」决定插件在哪些群生效。"
+  },
+  "enabled_sessions": {
+    "type": "list",
+    "default": [],
+    "description": "旧版启用会话",
+    "hint": "升级时迁移至插件工作群列表；请使用群工作范围设置。",
+    "invisible": true
+  },
+  "takeover_wake_messages": {
+    "type": "bool",
+    "default": false,
+    "description": "由本插件接管群聊点名（@ / 引用 / 昵称 / 前缀）",
+    "hint": "开启：工作群内 @、引用机器人、叫昵称或前缀呼叫改为由本插件接管，跳过插话判断直接回复，并支持同人连发合并（已注册命令仍交 AstrBot）。关闭：点名消息不经本插件，照常走 AstrBot 原生回复。"
+  },
+  "enable_private_chat": {
+    "type": "bool",
+    "default": false,
+    "description": "由本插件接管私聊",
+    "hint": "开启：私聊改为由本插件接管，跳过插话判断直接回复，并生效连发合并与忽略名单（不受群范围限制）。关闭：私聊不经本插件，照常走 AstrBot 原生回复。"
+  },
+  "whitelist_users": {
+    "type": "list",
+    "default": [],
+    "description": "免判断直接回复用户",
+    "hint": "填写 QQ 号。在插件生效的群内，这些用户发言时跳过插话判断直接回复；忽略名单仍优先。"
+  },
+  "whitelist_groups": {
+    "type": "list",
+    "default": [],
+    "description": "免判断直接回复群聊",
+    "hint": "填写群号。前提是该群已在工作范围内，列表中群的消息跳过插话判断直接回复；忽略名单仍优先。"
+  },
   "style": {
     "type": "string",
     "default": "balanced",
@@ -299,33 +313,34 @@
       "balanced",
       "sociable"
     ],
-    "description": "参与程度",
+    "description": "主动插话频率",
     "invisible": false,
     "labels": [
       "安静",
       "自然",
       "活跃"
-    ]
+    ],
+    "hint": "控制群聊日常话题的主动接话积极度，不影响 @、引用等明确点名。"
   },
   "behavior_guidance": {
     "type": "text",
     "default": "",
     "description": "聊天偏好",
-    "hint": "可留空。例如：多接梗、少说教，回答简短一点。",
+    "hint": "给插话判断的补充偏好，可留空。例如：多接梗、少说教、回答简短。",
     "invisible": false
   },
   "wake_names": {
     "type": "list",
     "default": [],
-    "description": "Bot 昵称",
-    "hint": "句首叫到昵称时直接回应；可留空。",
+    "description": "机器人昵称",
+    "hint": "句首叫到这些昵称时视为点名并直接回复，可留空。",
     "invisible": false
   },
   "burst_window_seconds": {
     "type": "float",
     "default": 10,
-    "description": "连续消息合并窗口（秒）",
-    "hint": "同一人短时间内补充消息时合并，减少重复回复；首条不必等满窗口。",
+    "description": "连发消息合并窗口（秒）",
+    "hint": "同一人在该秒数内连续补充多条消息时自动合并处理，减少重复刷屏回复。",
     "invisible": false
   },
   "silence": {
@@ -389,7 +404,7 @@
         "type": "list",
         "default": [],
         "description": "忽略用户",
-        "hint": "填写用户 QQ 号。",
+        "hint": "填写 QQ 号，插件不会回复这些用户（工作群与已接管的私聊均生效）。",
         "invisible": false
       },
       "ignored_sessions": {
@@ -403,7 +418,7 @@
         "default": [],
         "description": "仅在指定群忽略",
         "invisible": false,
-        "hint": "格式：群号:QQ号。"
+        "hint": "格式为 群号:QQ号，仅在对应群内忽略该用户。"
       },
       "protected_admins": {
         "type": "bool",
@@ -430,16 +445,16 @@
   "show_advanced": {
     "type": "bool",
     "default": false,
-    "description": "更多设置"
+    "description": "显示高级设置"
   },
   "advanced": {
     "type": "object",
-    "description": "更多设置",
-    "hint": "升级会保留旧值。日预算不是余额；默认不设额外日上限。修改后保存并重载生效。",
+    "description": "高级设置",
+    "hint": "一般保持默认即可，修改后保存并重载插件生效。",
     "items": {
       "judgment": {
         "type": "object",
-        "description": "接话方式",
+        "description": "接话判断",
         "items": {
           "decision_mode": {
             "type": "string",
@@ -461,7 +476,7 @@
               "always"
             ],
             "description": "发送前复查",
-            "hint": "智能检查只在聊天发生变化时复查，减少无谓等待。",
+            "hint": "回复发出前再确认一次是否合适；智能检查仅在群聊有新消息时触发。",
             "invisible": false,
             "labels": [
               "智能检查（推荐）",
@@ -545,8 +560,8 @@
               "native_vision",
               "text_gate"
             ],
-            "description": "图片消息",
-            "hint": "默认先按文字和聊天语境筛选，值得回复时再让主模型看图。",
+            "description": "图片消息处理",
+            "hint": "按语境筛选会先结合文字和上下文判断，确认要接话时再让主模型看图，更省额度。",
             "invisible": false,
             "labels": [
               "直接交给主模型看图",
@@ -563,7 +578,7 @@
       },
       "timing": {
         "type": "object",
-        "description": "聊天节奏",
+        "description": "节奏与过滤",
         "items": {
           "debounce_seconds": {
             "type": "float",
@@ -612,16 +627,16 @@
           "min_reply_interval": {
             "type": "int",
             "default": 8,
-            "description": "主动插话间隔（秒）",
+            "description": "主动插话冷却（秒）",
             "invisible": false,
-            "hint": "避免连续主动插话；不是 API 请求限速。"
+            "hint": "同群两次主动插话的最短间隔，避免连续插嘴（不影响点名）。"
           },
           "continuation_seconds": {
             "type": "int",
             "default": 180,
-            "description": "自然续聊时间（秒）",
+            "description": "续聊保持时间（秒）",
             "invisible": false,
-            "hint": "刚参与过的话题，在这段时间内更容易继续接话。"
+            "hint": "刚聊过的话题在这段时间内更容易自然接着聊。"
           },
           "direct_wake_interval": {
             "type": "float",
@@ -633,20 +648,22 @@
           "local_prefilter_enabled": {
             "type": "bool",
             "default": true,
-            "description": "Jev 前本地过滤",
-            "invisible": false
+            "description": "调用前本地预过滤",
+            "invisible": false,
+            "hint": "开启后先用本地规则过滤明显无需接话的消息，减少无效判断请求。"
           },
           "prefilter_cooldown_seconds": {
             "type": "float",
             "default": 20,
-            "description": "同话题本地冷却秒数",
-            "invisible": false
+            "description": "同话题过滤冷却（秒）",
+            "invisible": false,
+            "hint": "同一话题被判不接话后，在该秒数内不再重复判断。"
           }
         }
       },
       "context": {
         "type": "object",
-        "description": "上下文",
+        "description": "判断上下文",
         "items": {
           "persona_override": {
             "type": "text",
@@ -676,8 +693,8 @@
               "balanced",
               "economy"
             ],
-            "description": "判断上下文",
-            "hint": "效果优先会保留更多原文；接近模型容量时才整理旧消息。",
+            "description": "上下文保留策略",
+            "hint": "效果优先保留更多聊天原文；接近容量上限时再压缩旧消息。",
             "invisible": false,
             "labels": [
               "效果优先（推荐）",
@@ -690,7 +707,7 @@
             "default": 40,
             "description": "参考消息数",
             "invisible": false,
-            "hint": "用于判断是否接话，不改变主模型的上下文配置。"
+            "hint": "插话判断最多读取的近期群聊条数，不影响主模型的对话上下文。"
           },
           "overflow_evidence_policy": {
             "type": "string",
@@ -823,7 +840,7 @@
             "default": true,
             "description": "听懂“别回复了”",
             "invisible": false,
-            "hint": "被明确要求安静时，暂时停止接这个人的话。"
+            "hint": "开启后，群友明确让机器人安静或别回时，会暂时停止回复该用户。"
           },
           "quiet_request_seconds": {
             "type": "int",
@@ -860,7 +877,7 @@
       },
       "network": {
         "type": "object",
-        "description": "连接",
+        "description": "请求连接",
         "items": {
           "allow_channel_fallback": {
             "type": "bool",
@@ -872,9 +889,9 @@
           "timeout_seconds": {
             "type": "int",
             "default": 8,
-            "description": "判断超时（秒）",
+            "description": "判断请求超时（秒）",
             "invisible": false,
-            "hint": "请求超时后放弃这次主动接话。"
+            "hint": "插话判断超过该秒数未返回时，放弃本次主动接话。"
           },
           "decision_queue_seconds": {
             "type": "float",
@@ -929,17 +946,17 @@
     "hint": "这些群仍保留昵称、@、引用 Bot 唤醒和过滤。完全排除请从 enabled_sessions 移除。",
     "invisible": true
   },
-  "_product_config_version": {
-    "type": "int",
-    "default": 0,
-    "description": "配置版本",
-    "invisible": true
-  },
   "allow_channel_fallback": {
     "type": "bool",
     "default": false,
     "description": "首选池无容量时允许使用另一渠道",
     "hint": "只在请求发出前选择渠道；发出后失败不自动重发。官方可能收费。",
+    "invisible": true
+  },
+  "_product_config_version": {
+    "type": "int",
+    "default": 0,
+    "description": "配置版本",
     "invisible": true
   },
   "_relay_config_version": {

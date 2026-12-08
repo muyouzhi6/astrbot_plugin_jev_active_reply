@@ -9,7 +9,7 @@
 ## 三步开始
 
 1. 在 AstrBot 插件市场或通过仓库地址安装本插件。
-2. 打开配置，设置“插件启用范围模式”和“插件工作群列表”，选择判断服务预设并填入对应的 API Key。
+2. 打开配置，设置“群聊生效模式”和“群聊名单”，选择“插话判断服务”并填入对应的 API Key。
 3. 保存。默认正式工作，参与程度为“自然”，不需要再关闭任何观察模式。
 
 `group_scope_mode=whitelist` 时只在 `scope_groups` 列出的群工作，`blacklist` 时在这些群以外工作。默认模式为 `whitelist`，群列表为 `215532038`、`1108263703`、`741379052`。旧配置未设置 `scope_groups` 时沿用 `enabled_sessions` 的群。
@@ -50,8 +50,8 @@
 
 | 配置项 | 默认值 | 用途 |
 |---|---|---|
-| `takeover_wake_messages` | `false` | 接管群聊点名与前缀呼叫 |
-| `enable_private_chat` | `false` | 开启私聊直接回复与合并 |
+| `takeover_wake_messages` | `false` | 开启后由本插件接管群聊 @、引用、昵称与前缀呼叫（跳过插话判断并支持连发合并）；关闭时照常走 AstrBot 原生回复 |
+| `enable_private_chat` | `false` | 开启后由本插件接管私聊（跳过插话判断并生效连发合并与忽略名单）；关闭时照常走 AstrBot 原生回复 |
 | `relay_mode` | `nanbei` | `nanbei` 南北绿豆站 Jev；`nanbei_gemini` 南北绿豆站 gemini-decision-1；`typesafe` Jev 官方；`custom` 自定义 Jev 格式中转；`gemini_decision` 自定义 Gemini Decision |
 | `nanbei.keys` | 空列表 | 南北绿豆站 Jev 分组 Key（内置地址与 `jev-latest`） |
 | `nanbei_gemini.keys` | 空列表 | 南北绿豆站 gemini-decision-1 Key（内置地址与 `gemini-decision-1`） |
