@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.12.1 · 2026-12-09
+
+- 将高频忽略原因 `outside_group_scope` 与 `admission_disabled_or_cancelled` 的日志级别从 INFO 降为 DEBUG, 减少无意义刷屏与主线程日志刷新压力.
+
 ## 0.12.0 · 2026-12-04
 
 - 适配 AstrBot v4.30.x 新 Agent 运行时架构：

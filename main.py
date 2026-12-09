@@ -78,6 +78,7 @@ if __package__ and __package__.startswith("data.plugins."):
 
 MARK = "_jev_active_reply_v1"
 NORMAL = "_jev_observed_response"
+QUIET_NOTE_REASONS = frozenset({"outside_group_scope", "admission_disabled_or_cancelled"})
 
 
 class JevActiveReply(Star):
@@ -323,7 +324,7 @@ class JevActiveReply(Star):
             silence.clear_output(event, response)
 
     def _note(self, event, reason, details=None):
-        logger.info(
+        (logger.debug if reason in QUIET_NOTE_REASONS else logger.info)(
             "[JevActive] reason=%s session=%s sender=%s message_id=%s",
             reason,
             event.unified_msg_origin,
